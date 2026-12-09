@@ -29,6 +29,7 @@ database/WD, database/CORIA (one falloff-Troe zone) and database/Gerlinger (tran
   diffusion-gap        diffusion.dat 1400..1600 K, the same gap in the last pair -> refused (ios = 3)
   transport-missing-zone  transport.dat 1400..1600 K without zone O2 (4 zones, 5 species) -> refused (ios = 2)
   transport-untitled-missing-zone  4 zones titled Zone 1..Zone 4, the last species left out -> refused (ios = 2)
+  thermo-missing-zone  phase/composition of WD, thermo.dat 1400..1600 K without its last zone (CO) -> refused (ios = 4)
 The species of the transport zones are renamed to the WD species: only the grid is under test.
 Run from the repository root:  python3 test/chemistry/ranges/make_ranges.py
 """
@@ -152,4 +153,7 @@ w('diffusion-gap', 'diffusion.dat', txt)
 # species left out of a table whose zone titles are not species names
 w('transport-missing-zone', 'transport.dat', ghead + ''.join(cut(gz[i], 1400, 1600, names[i]) for i in range(len(names)) if names[i] != 'O2'))
 w('transport-untitled-missing-zone', 'transport.dat', ghead + ''.join(cut(gz[i], 1400, 1600, 'Zone %d' % (i + 1)) for i in range(len(names) - 1)))
+w('thermo-missing-zone', 'thermo.dat', thead + ''.join(cut(z, 1400, 1600) for z in tz[:-1]))
+for f in ('phase.txt', 'composition.txt'):
+    w('thermo-missing-zone', f, open(os.path.join(wd, f)).read())
 print('written', dst)

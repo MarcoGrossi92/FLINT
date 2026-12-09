@@ -3,7 +3,7 @@
 ! 1 -> phase.txt not found
 ! 2 -> phase.txt found but error reading
 ! 3 -> thermo file not found
-! 4 -> thermo file found but error reading
+! 4 -> thermo file found but error reading (also: fewer zones than species in phase.txt)
 ! 5 -> composition file not found (non-fatal, treated as 0 by caller)
 ! 6 -> composition file found but error reading
 !
@@ -57,7 +57,7 @@ contains
     integer           :: ios, i, unitfile, start, dummy23
     logical           :: exists_dat, exists_szplt
     character(256)    :: wholestring, args(2)
-    character(512)    :: wmfile, thermofile(2)
+    character(512)    :: wmfile, thermofile(2), readfile
     type(ORION_data)  :: orion
 
     if (present(folder)) then
@@ -124,10 +124,19 @@ contains
       return
     endif
     ios = -1
+    readfile = thermofile(1)
     if (exists_dat)   ios = tec_read_structured_multiblock(orion=orion, filename=trim(thermofile(1)))
-    if (ios/=0 .and. exists_szplt) &
+    if (ios/=0 .and. exists_szplt) then
       ios = tec_read_structured_multiblock(orion=orion, filename=trim(thermofile(2)))
+      readfile = thermofile(2)
+    endif
     if (ios/=0) then
+      ios = 4
+      return
+    endif
+    ! Zone i is the table of species i of phase.txt: a file with fewer zones than species was
+    ! copied past its last zone (segmentation fault in RELEASE, bounds error under -check)
+    if (missing_species_zones('read_idealgas_thermo', trim(readfile), orion)) then
       ios = 4
       return
     endif

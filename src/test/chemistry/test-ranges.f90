@@ -20,7 +20,8 @@
 !    indexed past the last zone: segmentation fault in RELEASE, bounds error under -check): refused (ios = 2,
 !    no table loaded), and in the child process the [ERROR] line names the file and the species without a zone,
 !    by zone title (transport-missing-zone: O2) or, with titles that are not species names, by rank
-!    (transport-untitled-missing-zone: CO); the child ends normally;
+!    (transport-untitled-missing-zone: CO); the child ends normally; the same for a thermo table with fewer
+!    zones than the species of phase.txt (thermo-missing-zone, ios = 4: CO);
 !  - a negative k_inf / k_0 in a falloff table (ios = 5), and a NaN F_cent (ios = 5, also under the
 !    -ffast-math of RELEASE, where the former test Fcent /= Fcent was folded to .false.);
 !  - every row of every zone, not only the first and the last row of zone 1: a rate table with zones
@@ -54,6 +55,8 @@ program test
     err = read_idealgas_diffusion('ranges/diffusion-lower/')
     err = read_idealgas_transport('ranges/transport-missing-zone')
     err = read_idealgas_transport('ranges/transport-untitled-missing-zone')
+    call free_thermo()
+    err = read_idealgas_thermo('ranges/thermo-missing-zone')
     stop
   endif
   nfail = 0
@@ -176,8 +179,12 @@ program test
   call free_chemistry_data()
   call execute_command_line(trim(self)//' child-grid > ranges/child-grid.out 2> ranges/child-grid.err', exitstat=err)
   call verdict('child process: ends normally (exit status 0)', err == 0)
-  call execute_command_line('test "$(command grep -c -F ''[ERROR] FLINT read_'' ranges/child-grid.err)" = 7', exitstat=err)
-  call verdict('child process: the five grid refusals and the two zone-count refusals are on the error unit too', err == 0)
+  call execute_command_line('test "$(command grep -c -F ''[ERROR] FLINT read_'' ranges/child-grid.err)" = 8', exitstat=err)
+  call verdict('child process: the five grid refusals and the three zone-count refusals are on the error unit too', err == 0)
+  call execute_command_line('test "$(command grep -c -x -F ''[ERROR] FLINT read_idealgas_thermo: ' // &
+    'ranges/thermo-missing-zone/thermo.dat has 4 zones for the 5 species of phase.txt (one zone per species, ' // &
+    'in the order of phase.txt): no zone for CO'' ranges/child-grid.err)" = 1', exitstat=err)
+  call verdict('child process: the thermo table without zone CO is refused naming the file and CO', err == 0)
   call execute_command_line('test "$(command grep -c -x -F ''[ERROR] FLINT read_idealgas_transport: ' // &
     'ranges/transport-missing-zone/transport.dat has 4 zones for the 5 species of phase.txt (one zone per species, ' // &
     'in the order of phase.txt): no zone for O2'' ranges/child-grid.err)" = 1', exitstat=err)
@@ -200,6 +207,11 @@ program test
   err = read_idealgas_thermo('ranges/thermo-gap/')
   call verdict('thermo table without row 1500 K and with row 1499 K twice (first row, last row and row count ' // &
     'of the 1 K grid): refused with ios = 4', err == 4)
+  ! zone i is species i of phase.txt, as in transport.dat
+  call free_thermo()
+  err = read_idealgas_thermo('ranges/thermo-missing-zone')
+  call verdict('thermo table with 4 zones for the 5 species of phase.txt (zone CO left out): refused with ios = 4, ' // &
+    'no table loaded', err == 4 .and. .not. allocated(h_tab) .and. .not. allocated(cp_tab))
 
   if (nfail > 0) then
     write(*,'(A,I0,A)') ' Verdict -> fail (', nfail, ' checks)'

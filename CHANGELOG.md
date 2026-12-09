@@ -9,6 +9,17 @@ a major, a minor and a patch release of FLINT may change.
 
 ## [Unreleased]
 
+### Fixed
+
+- `read_idealgas_transport` and `read_idealgas_thermo` refuse a `transport.dat` or `thermo.dat` with fewer zones
+  than the species of `phase.txt`. Zone i is read as species i, and the copy indexed past the last zone of the file:
+  a segmentation fault in RELEASE builds (gfortran and ifx), a bounds error under `-fcheck=bounds` / `-check bounds`.
+  The table is refused with `ios = 2` (`read_idealgas_transport`) or `ios = 4` (`read_idealgas_thermo`), the codes
+  of a table that cannot be read, no table is loaded, and an `[ERROR]` line on standard output and standard error
+  names the file and the species without a zone (by zone title, or by rank when the titles are not the species
+  names). The tables with as many zones as species, or more, are read as before. Test `chemistry/ranges`: fixtures
+  `transport-missing-zone`, `transport-untitled-missing-zone` and `thermo-missing-zone`.
+
 ## [2.1.0] - 2026-11-13
 
 ### Added

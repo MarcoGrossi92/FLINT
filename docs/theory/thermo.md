@@ -236,12 +236,24 @@ The conversion from conservative to primitive variables requires solving for tem
 2. Compute total density: $\rho = \sum_{s=1}^{N_s} \rho_s$
 3. Compute velocity: $\mathbf{u} = (\rho \mathbf{u})^\text{cons} / \rho$
 4. Compute specific internal energy: $e = (\rho e_0)^\text{cons}/\rho - \frac{1}{2}|\mathbf{u}|^2$
-5. Solve for temperature using Newton–Raphson iteration:
+5. Find $T$ such that $e(\rho_s, T) = e_\text{known}$, with
    $$
    e(\rho_s, T) = \sum_{s=1}^{N_s} Y_s h_s(T) - R_\text{mix}(Y_s) T
    $$
-   Find $T$ such that $e(\rho_s, T) = e_\text{known}$
 6. Compute pressure: $p = \rho R_\text{mix} T$
+
+The tables hold $h_s$ at every kelvin and interpolate linearly between the nodes, so $e(T)$ is a broken line,
+straight in each bin $[T_i, T_i + 1]$. Its slope there,
+
+$$
+\frac{e(T_{i+1}) - e(T_i)}{1\ \text{K}} = \sum_{s} Y_s \big(h_s(T_{i+1}) - h_s(T_i)\big) - R_\text{mix},
+$$
+
+is not the interpolated $c_p - R_\text{mix}$, which a Newton iteration would take as the derivative. FLINT instead
+finds the bin whose ends bracket $e_\text{known}$, by Newton steps on the slope of the bin inside a bracket of bins
+that shrinks at every step, and takes $T$ on that straight segment. The result is the exact inverse of the table: the
+conversion back to conservative variables returns the energy to round-off, with no tolerance. From the previous
+temperature of a cell, the first bin tried is usually the right one.
 
 ---
 

@@ -172,21 +172,26 @@ contains
     ! Check for negative pressure and temperature out of bounds. Set error flag if non-physical state is detected.
     if (p < 0d0) error = 1
     T = EOS(p,sum(rhoi),f_Rtot(rhoi))
-    if (T < Tmin .or. T>Tmax) error = 2
+    if (T < Tmin .or. T > Tmax-1) error = 2    ! f_tabT holds the properties constant from Tmax-1
 
   end subroutine check_gas_state
 
 
-  !> Function to compute the conservative variables starting from the primitive ones.
+  !> The primitive variables (partial densities, velocity, pressure) of the conservative ones. The temperature is the
+  !> exact inverse of the tabulated energy: per unit of mass, e(T) = sum_s Y_s h_s(T) - R T, with h_s interpolated
+  !> linearly between the 1 K nodes of the table (H, f_tabT), is a broken line, straight in each bin [i, i+1]. The bin
+  !> whose ends bracket e gives T in one division, so prim2cons(cons2prim(cons)) returns cons to round-off, with no
+  !> tolerance to choose. T is the first guess of the bin. An energy out of e([Tmin, Tmax-1]) has no temperature:
+  !> beyond the table f_tabT holds h constant, so e = h - R T falls as T grows and never reaches it. T is then
+  !> extrapolated along the end bin, out of [Tmin, Tmax-1], so that check_gas_state rejects the state; such a state
+  !> does not go back to cons.
   pure function cons2prim(cons,T) result(prim)
     implicit none
     real(kind=8), intent(IN) :: cons(:)
-    real(kind=8), intent(IN) :: T
+    real(kind=8), intent(IN) :: T                 !< First guess of the temperature: the bin it falls in is tried first
     real(kind=8)             :: prim(size(cons))
-    real(kind=8) :: Rgas, rho, rhoi(1:ns)
-    real(kind=8) :: T_iter ,p_iter, cv_iter, energy_iter, diff_en
-    real(kind=8) :: energy, vel
-    integer :: iter_T, np, nui, nuf
+    real(kind=8) :: Rgas, rho, rhoi(1:ns), vel, energy
+    integer :: np, nui, nuf
 
     np = size(cons)
     nui = ns + 1
@@ -195,25 +200,86 @@ contains
     Rgas = f_Rtot(cons(1:ns))
     rhoi = cons(1:ns)
     rho = sum(rhoi)
-    prim(1:ns) = rhoi                       ! density
+    prim(1:ns) = rhoi                        ! density
     prim(nui:nuf) = cons(nui:nuf)/rho        ! velocity
 
-    ! Newton Raphson
     vel = norm2(prim(nui:nuf))
     energy = cons(np)/rho-0.5d0*vel*vel
-    diff_en = 1.0d+3; iter_T = 1; T_iter = T
-    do while ( (abs(diff_en/energy) >= 1d-6) .and. (iter_T <= 20) )
-      p_iter = rho*Rgas*T_iter
-      cv_iter = f_cp(rhoi,T_iter,rho)-Rgas
-      energy_iter = E(p_iter,rhoi)
-      diff_en = abs(energy_iter-energy)
-      T_iter = T_iter+(energy-energy_iter)/(cv_iter)
-      iter_T = iter_T+1
-    enddo
-    !if (iter_T==21) write(*,*)'Warning: max NR iter reached'
-    prim(np) = rho*Rgas*T_iter               ! pressure
+    prim(np) = rho*Rgas*T_of_energy(energy,rhoi,rho,Rgas,T)   ! pressure
 
   end function cons2prim
+
+
+  !> The temperature at which the tabulated static energy per unit of mass of the mixture rhoi equals energy (see
+  !> cons2prim). The bins are searched by Newton steps on the slope of the broken line inside a bracket of bins that
+  !> shrinks at every step, with a bisection when a step leaves it: the search ends in at most about
+  !> log2(Tmax-Tmin) + 2 bins, and in the first one when the guess is in the right bin.
+  pure function T_of_energy(energy,rhoi,rho,Rgas,Tguess) result(T)
+    implicit none
+    real(kind=8), intent(IN) :: energy, rhoi(ns), rho, Rgas, Tguess
+    real(kind=8)             :: T
+    integer      :: lo, hi, i, inew
+    real(kind=8) :: e1, e2, Tn
+
+    ! the bins are [i, i+1], i = Tmin .. Tmax-2
+    lo = Tmin
+    hi = Tmax-2
+    if (hi < lo) then                       ! a table of two nodes: one bin
+      hi = lo
+    end if
+
+    ! out of the table: no temperature gives this energy; extrapolate along the end bin, for check_gas_state
+    e1 = e_node(lo)
+    if (energy <= e1) then
+      T = dble(lo) + (energy-e1)/(e_node(lo+1)-e1)
+      return
+    end if
+    e2 = e_node(hi+1)
+    if (energy >= e2) then
+      e1 = e_node(hi)
+      T = dble(hi) + (energy-e1)/(e2-e1)
+      return
+    end if
+
+    ! e_node(lo) < energy < e_node(hi+1): the bin holding it is in [lo, hi]
+    i = max(lo, min(int(Tguess), hi))
+    do
+      e1 = e_node(i)
+      e2 = e_node(i+1)
+      if (energy < e1) then
+        hi = i-1
+      else if (energy > e2) then
+        lo = i+1
+      else
+        T = dble(i) + (energy-e1)/(e2-e1)
+        return
+      end if
+      ! a Newton step on the slope of this bin, kept in the bracket; else halve the bracket
+      Tn = dble(i) + (energy-e1)/(e2-e1)
+      if (lo > hi) then                     ! no bin brackets energy: a table whose energy does not grow with T
+        T = Tn
+        return
+      end if
+      inew = int(Tn)
+      if (inew < lo .or. inew > hi) inew = (lo+hi)/2
+      i = inew
+    end do
+
+  contains
+
+    !> The static energy per unit of mass at the node j of the table
+    pure function e_node(j) result(e)
+      integer, intent(IN) :: j
+      real(kind=8) :: e
+      integer :: s
+      e = 0.d0
+      do s = 1, ns
+        e = e + h_tab(j,s)*rhoi(s)/rho
+      end do
+      e = e - Rgas*dble(j)
+    end function e_node
+
+  end function T_of_energy
 
 
   !> Subroutine to compute the primitive variables starting from the conserveative ones 

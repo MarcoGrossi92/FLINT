@@ -11,14 +11,13 @@ a major, a minor and a patch release of FLINT may change.
 
 ### Fixed
 
-- `read_idealgas_transport` and `read_idealgas_thermo` refuse a `transport.dat` or `thermo.dat` with fewer zones
-  than the species of `phase.txt`. Zone i is read as species i, and the copy indexed past the last zone of the file:
-  a segmentation fault in RELEASE builds (gfortran and ifx), a bounds error under `-fcheck=bounds` / `-check bounds`.
-  The table is refused with `ios = 2` (`read_idealgas_transport`) or `ios = 4` (`read_idealgas_thermo`), the codes
-  of a table that cannot be read, no table is loaded, and an `[ERROR]` line on standard output and standard error
-  names the file and the species without a zone (by zone title, or by rank when the titles are not the species
-  names). The tables with as many zones as species, or more, are read as before. Test `chemistry/ranges`: fixtures
-  `transport-missing-zone`, `transport-untitled-missing-zone` and `thermo-missing-zone`.
+- `cons2prim` inverts the energy table exactly: `prim2cons(cons2prim(cons))` returns the energy to round-off (it
+  was off by about 1e-11 per call, more with an energy near zero). Results change in the last digits. Issue #18.
+- The 0 K row the thermo loader adds holds `h(1 K) - cp(1 K) * 1 K`, along the constant `cp` of that row: it was 0,
+  so the enthalpy jumped by the formation enthalpy between 0 and 1 K.
+- `check_gas_state` flags a temperature above `Tmax-1`, where the tables stop (was `Tmax`).
+- `read_idealgas_thermo` and `read_idealgas_transport` refuse a table with fewer zones than species (`ios = 4` /
+  `2`), naming the species without a zone: it was read past its last zone (segmentation fault).
 
 ## [2.1.0] - 2026-11-13
 

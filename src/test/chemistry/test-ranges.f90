@@ -18,7 +18,7 @@
 !  - a table with fewer zones than reactions of its type (ios = 4) and tables on a 2 K step (ios = 6 / 4);
 !  - a transport table with fewer zones than the species of phase.txt (zone i is species i; before, the copy
 !    indexed past the last zone: segmentation fault in RELEASE, bounds error under -check): refused (ios = 2,
-!    no table loaded), and in the child process the [ERROR] line names the file and the species without a zone,
+!    this call loads no table), and in the child process the [ERROR] line names the file and the species without a zone,
 !    by zone title (transport-missing-zone: O2) or, with titles that are not species names, by rank
 !    (transport-untitled-missing-zone: CO); the child ends normally; the same for a thermo table with fewer
 !    zones than the species of phase.txt (thermo-missing-zone, ios = 4: CO);
@@ -92,10 +92,10 @@ program test
   call verdict('transport table with row 1500 K missing and row 1499 K twice in its last zone: refused with ios = 3', err == 3)
   ! zone i is species i of phase.txt: a table with fewer zones than species was copied past its last zone
   err = read_idealgas_transport('ranges/transport-missing-zone')
-  call verdict('transport table with 4 zones for 5 species (zone O2 left out): refused with ios = 2, no table loaded', &
+  call verdict('transport table with 4 zones for 5 species (zone O2 left out): refused with ios = 2, this call loads no table', &
     err == 2 .and. .not. allocated(mi_tab) .and. .not. allocated(k_tab))
   err = read_idealgas_transport('ranges/transport-untitled-missing-zone')
-  call verdict('transport table with 4 zones titled Zone 1..Zone 4 for 5 species: refused with ios = 2, no table loaded', &
+  call verdict('transport table with 4 zones titled Zone 1..Zone 4 for 5 species: refused with ios = 2, this call loads no table', &
     err == 2 .and. .not. allocated(mi_tab) .and. .not. allocated(k_tab))
   err = read_idealgas_transport('ranges/transport-equal/')
   call verdict('transport table on the thermo grid: accepted', err == 0)
@@ -211,7 +211,7 @@ program test
   call free_thermo()
   err = read_idealgas_thermo('ranges/thermo-missing-zone')
   call verdict('thermo table with 4 zones for the 5 species of phase.txt (zone CO left out): refused with ios = 4, ' // &
-    'no table loaded', err == 4 .and. .not. allocated(h_tab) .and. .not. allocated(cp_tab))
+    'this call loads no table', err == 4 .and. .not. allocated(h_tab) .and. .not. allocated(cp_tab))
 
   if (nfail > 0) then
     write(*,'(A,I0,A)') ' Verdict -> fail (', nfail, ' checks)'

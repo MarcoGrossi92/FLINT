@@ -81,6 +81,8 @@ endfunction()
 # (test-thermo-ideal: a Cantera benchmark, not a test)
 flint_add_test(thermo      thermo-real  quick test-thermo-real)
 flint_add_test(thermo      pyrolysis-gas quick test-pyrolysis-gas)
+# cons2prim inverts prim2cons to round-off, on mixtures whose energy is large, negative or near zero (issue #18)
+flint_add_test(thermo      cons2prim    quick test-cons2prim)
 
 # Chemistry: tables, mechanism contract, rate laws against Cantera references
 # (test-wdot: Cantera at run time, not a test)

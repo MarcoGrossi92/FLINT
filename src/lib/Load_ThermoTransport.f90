@@ -163,7 +163,7 @@ contains
     enddo
     if (Tmin == 0) then
       cp_tab(0,:) = cp_tab(1,:)
-      h_tab(0,:) = cp_tab(1,:)*0.d0
+      h_tab(0,:) = h_tab(1,:) - cp_tab(1,:)   ! the 0 K node, along cp_tab(0,:) = cp_tab(1,:): h grows with T on [0, 1] K
       s_tab(0,:) = s_tab(1,:)
       dcpi_tab(0,:) = dcpi_tab(1,:)
     endif

@@ -172,7 +172,7 @@ contains
     ! Check for negative pressure and temperature out of bounds. Set error flag if non-physical state is detected.
     if (p < 0d0) error = 1
     T = EOS(p,sum(rhoi),f_Rtot(rhoi))
-    if (T < Tmin .or. T>Tmax) error = 2
+    if (T < Tmin .or. T > Tmax-1) error = 2    ! f_tabT holds the properties constant from Tmax-1
 
   end subroutine check_gas_state
 
@@ -181,8 +181,10 @@ contains
   !> exact inverse of the tabulated energy: per unit of mass, e(T) = sum_s Y_s h_s(T) - R T, with h_s interpolated
   !> linearly between the 1 K nodes of the table (H, f_tabT), is a broken line, straight in each bin [i, i+1]. The bin
   !> whose ends bracket e gives T in one division, so prim2cons(cons2prim(cons)) returns cons to round-off, with no
-  !> tolerance to choose. T is the first guess of the bin. Out of the table, [Tmin, Tmax-1] (f_tabT holds h constant
-  !> beyond Tmax-1), T is extrapolated along the end bin: check_gas_state flags such a state.
+  !> tolerance to choose. T is the first guess of the bin. An energy out of e([Tmin, Tmax-1]) has no temperature:
+  !> beyond the table f_tabT holds h constant, so e = h - R T falls as T grows and never reaches it. T is then
+  !> extrapolated along the end bin, out of [Tmin, Tmax-1], so that check_gas_state rejects the state; such a state
+  !> does not go back to cons.
   pure function cons2prim(cons,T) result(prim)
     implicit none
     real(kind=8), intent(IN) :: cons(:)
@@ -226,7 +228,7 @@ contains
       hi = lo
     end if
 
-    ! out of the table: along the end bin
+    ! out of the table: no temperature gives this energy; extrapolate along the end bin, for check_gas_state
     e1 = e_node(lo)
     if (energy <= e1) then
       T = dble(lo) + (energy-e1)/(e_node(lo+1)-e1)

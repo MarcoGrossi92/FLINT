@@ -205,13 +205,14 @@ Module `FLINT_Lib_Thermodynamic`. Every procedure is `pure`.
 | `call co_k_mi_lam_Wilke(rhoi, rho, T, mu, k)` | Viscosity and thermal conductivity of the mixture (Wilke) |
 | `call co_DS(rhoi, p, rho, Rtot, Dm)` | Mixture-averaged diffusion coefficients `Dm(ns)`, m²/s: $(1-X_s)/\sum_{j\neq s} X_j/D_{sj}$, scaled from `dij_pref` to `p` |
 | `prim2cons(prim)`, `cons2prim(cons, T)` | Conservative from primitive variables, and the converse (see below) |
-| `call check_gas_state(rhoi, p, error)` | Raises every `rhoi` to at least 1e-20; `error` = 1 for `p < 0`, 2 for a temperature out of `Tmin..Tmax`, 0 otherwise |
+| `call check_gas_state(rhoi, p, error)` | Raises every `rhoi` to at least 1e-20; `error` = 1 for `p < 0`, 2 for a temperature out of `Tmin..Tmax-1`, 0 otherwise |
 
 The primitive variables are `(rhoi(1:ns), u(1:nd), p)` and the conservative ones `(rhoi(1:ns), rho*u(1:nd), rho*E0)`,
 for `nd` velocity components. `cons2prim` finds the temperature that gives the energy exactly, inverting the 1 K
 table to round-off: `prim2cons(cons2prim(cons, T))` returns `cons`. `T` is a first guess, the bin of the table
-searched first (the previous temperature of the cell); there is no tolerance. An energy outside the table gives a
-temperature outside `Tmin..Tmax`, which `check_gas_state` flags.
+searched first (the previous temperature of the cell); there is no tolerance. An energy outside the table has no
+temperature, because the properties are constant beyond it: `cons2prim` returns one outside `Tmin..Tmax-1`, which
+`check_gas_state` flags, and that state does not go back to `cons`.
 
 ### Real fluid
 

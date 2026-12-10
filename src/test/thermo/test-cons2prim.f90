@@ -87,16 +87,21 @@ program test_cons2prim
     if (m == 1 .and. n_near_zero == 0) error stop 'test-cons2prim: no state with e near zero in the CH4/O2 sweep'
   end do
 
-  ! out of the table: extrapolated along the end bin, so that check_gas_state sees it out of range
+  ! out of the table: no temperature gives an energy above e(Tmax-1) (f_tabT holds h constant beyond it), so T is
+  ! extrapolated along the end bin, out of [Tmin, Tmax-1], and check_gas_state rejects the state, however small the excess
   rhoi = 2.5d0*Y(:,3); rho = sum(rhoi); Rgas = f_Rtot(rhoi)
   prim(1:5) = rhoi; prim(6:8) = 0d0; prim(9) = rho*Rgas*dble(Tmax-1)
   cons = prim2cons(prim)
-  cons(9) = cons(9) + rho*2d4             ! 20 kJ/kg above the energy at Tmax-1
-  prim2 = cons2prim(cons, 1000d0)
-  if (.not. (prim2(9)/(rho*Rgas) > dble(Tmax-1))) then
-    write(*,*) ' FAIL an energy above the table gives T =', prim2(9)/(rho*Rgas)
-    failures = failures + 1
-  end if
+  do g = 1, 2
+    cons2 = cons
+    cons2(9) = cons(9) + rho*merge(2d4, 1d0, g == 1)   ! 20 kJ/kg, then 1 J/kg, above the energy at Tmax-1
+    prim2 = cons2prim(cons2, 1000d0)
+    call check_gas_state(prim2(1:5), prim2(9), err)
+    if (.not. (prim2(9)/(rho*Rgas) > dble(Tmax-1)) .or. err /= 2) then
+      write(*,*) ' FAIL an energy above the table gives T =', prim2(9)/(rho*Rgas), ', check_gas_state', err
+      failures = failures + 1
+    end if
+  end do
 
   if (failures > 0) then
     write(*,'(A,I0,A)') '  test-cons2prim: ', failures, ' failures'

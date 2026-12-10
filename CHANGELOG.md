@@ -16,6 +16,8 @@ a major, a minor and a patch release of FLINT may change.
 - The 0 K row the thermo loader adds holds `h(1 K) - cp(1 K) * 1 K`, along the constant `cp` of that row: it was 0,
   so the enthalpy jumped by the formation enthalpy between 0 and 1 K.
 - `check_gas_state` flags a temperature above `Tmax-1`, where the tables stop (was `Tmax`).
+- `read_idealgas_thermo` and `read_idealgas_transport` refuse a table with fewer zones than species (`ios = 4` /
+  `2`), naming the species without a zone: it was read past its last zone (segmentation fault).
 
 ## [2.1.0] - 2026-11-13
 

@@ -3,7 +3,7 @@
 ! 1 -> phase.txt not found
 ! 2 -> phase.txt found but error reading
 ! 3 -> thermo file not found
-! 4 -> thermo file found but error reading
+! 4 -> thermo file found but error reading (also: fewer zones than species in phase.txt)
 ! 5 -> composition file not found (non-fatal, treated as 0 by caller)
 ! 6 -> composition file found but error reading
 !
@@ -15,7 +15,7 @@
 ! read_idealgas_transport ios map:
 ! 0 -> no error
 ! 1 -> transport file not found
-! 2 -> error reading transport data
+! 2 -> error reading transport data (also: fewer zones than species in phase.txt)
 
 ! read_realfluid_thermo ios map:
 ! 0 -> no error
@@ -57,7 +57,7 @@ contains
     integer           :: ios, i, unitfile, start, dummy23
     logical           :: exists_dat, exists_szplt
     character(256)    :: wholestring, args(2)
-    character(512)    :: wmfile, thermofile(2)
+    character(512)    :: wmfile, thermofile(2), readfile
     type(ORION_data)  :: orion
 
     if (present(folder)) then
@@ -124,10 +124,19 @@ contains
       return
     endif
     ios = -1
+    readfile = thermofile(1)
     if (exists_dat)   ios = tec_read_structured_multiblock(orion=orion, filename=trim(thermofile(1)))
-    if (ios/=0 .and. exists_szplt) &
+    if (ios/=0 .and. exists_szplt) then
       ios = tec_read_structured_multiblock(orion=orion, filename=trim(thermofile(2)))
+      readfile = thermofile(2)
+    endif
     if (ios/=0) then
+      ios = 4
+      return
+    endif
+    ! Zone i is the table of species i of phase.txt: a file with fewer zones than species was
+    ! copied past its last zone (segmentation fault in RELEASE, bounds error under -check)
+    if (missing_species_zones('read_idealgas_thermo', trim(readfile), orion)) then
       ios = 4
       return
     endif
@@ -226,7 +235,7 @@ contains
     integer           :: ios, i, start, dummy23
     integer           :: Tmin_dummy, Tmax_dummy
     logical           :: exists, attempted
-    character(512)    :: transfile(2)
+    character(512)    :: transfile(2), readfile
     type(ORION_data)  :: orion
 
     ios = 1
@@ -244,14 +253,22 @@ contains
     if (exists) then
       attempted = .true.
       ios = tec_read_structured_multiblock(orion=orion, filename=trim(transfile(1)))
+      readfile = transfile(1)
     endif
     inquire(file=trim(transfile(2)),exist=exists)
     if (exists) then
       attempted = .true.
       ios = tec_read_structured_multiblock(orion=orion, filename=trim(transfile(2)))
+      readfile = transfile(2)
     endif
     if (ios/=0) then
       if (attempted) ios = 2
+      return
+    endif
+    ! Zone i is the table of species i of phase.txt: a file with fewer zones than species was
+    ! copied past its last zone (segmentation fault in RELEASE, bounds error under -check)
+    if (missing_species_zones('read_idealgas_transport', trim(readfile), orion)) then
+      ios = 2
       return
     endif
     ! 1 K step in every zone
@@ -658,5 +675,45 @@ contains
     enddo
     iz = 0
   end function grid_1K_zone
+
+  !> Zone count of a table with one zone per species of phase.txt, in its order (thermo.dat, transport.dat).
+  !> .true. when the file has fewer zones than species, after an [ERROR] line on standard output and standard
+  !> error that names the file and the species without a zone: the species whose name no zone title holds or,
+  !> when the titles do not give one name per missing zone (titles other than the species names, a species
+  !> listed twice in phase.txt), the species ranked after the last zone.
+  function missing_species_zones(routine, filename, orion) result(short)
+    use Lib_ORION_data
+    use iso_fortran_env, only: error_unit
+    character(len=*), intent(in) :: routine, filename
+    type(ORION_data), intent(in) :: orion
+    logical :: short
+    character(len=:), allocatable :: line, missing
+    character(len=16) :: nz_text, ns_text
+    integer :: nz, i, nmiss
+
+    nz = 0
+    if (allocated(orion%block)) nz = size(orion%block)
+    short = nz < ns
+    if (.not. short) return
+    missing = ''; nmiss = 0
+    do i = 1, ns
+      if (nz > 0) then
+        if (any(orion%block(:)%name == species_names(i))) cycle
+      endif
+      missing = missing//' '//trim(species_names(i)); nmiss = nmiss + 1
+    enddo
+    if (nmiss /= ns - nz) then
+      missing = ''
+      do i = nz + 1, ns
+        missing = missing//' '//trim(species_names(i))
+      enddo
+    endif
+    write(nz_text,'(I0)') nz
+    write(ns_text,'(I0)') ns
+    line = '[ERROR] FLINT '//routine//': '//filename//' has '//trim(nz_text)//' zones for the '//trim(ns_text)// &
+      ' species of phase.txt (one zone per species, in the order of phase.txt): no zone for'//missing
+    write(*,'(A)') line
+    write(error_unit,'(A)') line
+  end function missing_species_zones
 
 end module FLINT_Load_ThermoTransport

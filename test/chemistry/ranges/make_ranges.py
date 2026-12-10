@@ -27,6 +27,9 @@ database/WD, database/CORIA (one falloff-Troe zone) and database/Gerlinger (tran
   rates-troe-nan       Troe table with F_cent = NaN at 1500 K           -> refused (ios = 5)
   transport-gap        transport.dat 1400..1600 K, last zone without row 1500 K and row 1499 K twice -> refused (ios = 3)
   diffusion-gap        diffusion.dat 1400..1600 K, the same gap in the last pair -> refused (ios = 3)
+  transport-missing-zone  transport.dat 1400..1600 K without zone O2 (4 zones, 5 species) -> refused (ios = 2)
+  transport-untitled-missing-zone  4 zones titled Zone 1..Zone 4, the last species left out -> refused (ios = 2)
+  thermo-missing-zone  phase/composition of WD, thermo.dat 1400..1600 K without its last zone (CO) -> refused (ios = 4)
 The species of the transport zones are renamed to the WD species: only the grid is under test.
 Run from the repository root:  python3 test/chemistry/ranges/make_ranges.py
 """
@@ -146,4 +149,11 @@ for k, (a, b) in enumerate(pairs):
     Ts = [T if (k < len(pairs) - 1 or T != 1500) else 1499 for T in range(1400, 1601)]
     txt += 'ZONE T="%s-%s"\nI=%d, F=POINT\n' % (a, b, len(Ts)) + ''.join('%.1f 1.0e-05\n' % T for T in Ts)
 w('diffusion-gap', 'diffusion.dat', txt)
+# zone count of a table with one zone per species: zone O2 left out (titles = species names), and the last
+# species left out of a table whose zone titles are not species names
+w('transport-missing-zone', 'transport.dat', ghead + ''.join(cut(gz[i], 1400, 1600, names[i]) for i in range(len(names)) if names[i] != 'O2'))
+w('transport-untitled-missing-zone', 'transport.dat', ghead + ''.join(cut(gz[i], 1400, 1600, 'Zone %d' % (i + 1)) for i in range(len(names) - 1)))
+w('thermo-missing-zone', 'thermo.dat', thead + ''.join(cut(z, 1400, 1600) for z in tz[:-1]))
+for f in ('phase.txt', 'composition.txt'):
+    w('thermo-missing-zone', f, open(os.path.join(wd, f)).read())
 print('written', dst)

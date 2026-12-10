@@ -32,7 +32,7 @@ described in [Native Format](input/native.md). Each table is read from `<name>.d
 | 1 | `phase.txt` not found |
 | 2 | `phase.txt` cannot be read |
 | 3 | Neither `thermo.dat` nor `thermo.szplt` found |
-| 4 | The thermo table cannot be read, or a zone is not on the 1 K grid |
+| 4 | The thermo table cannot be read, a zone is not on the 1 K grid, or the table has fewer zones than the species of `phase.txt` (one zone per species, in the order of `phase.txt`; an `[ERROR]` line names the file and the species without a zone) |
 | 5 | `composition.txt` not found: the thermo tables are loaded, the equilibrium solver cannot be used |
 | 6 | `composition.txt` cannot be read: as for 5 |
 
@@ -43,7 +43,7 @@ it after `read_idealgas_thermo`.
 |---|---|
 | 0 | Success |
 | 1 | Neither `transport.dat` nor `transport.szplt` found |
-| 2 | The table cannot be read |
+| 2 | The table cannot be read, or it has fewer zones than the species of `phase.txt` (one zone per species, in the order of `phase.txt`; an `[ERROR]` line names the file and the species without a zone) |
 | 3 | A zone is not on the 1 K grid, or the table does not cover the thermo range (it must end at the last thermo temperature and start at or below the first) |
 
 `err = read_idealgas_diffusion([folder])` reads `diffusion.dat`: the binary diffusion coefficients $D_{ij}$, one zone

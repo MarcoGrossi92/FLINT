@@ -166,7 +166,9 @@ test-ranges     the temperature-grid contract of the tables: falloff tables on t
                 grid (refusals), a rate table wider than the thermo grid (accepted, same rows as on the
                 thermo grid), rate tables with a later zone on another grid or an interior row missing
                 (refusals), a falloff-Troe table with a NaN F_cent (refused, also under -ffast-math),
-                thermo, transport and diffusion tables with an interior row missing (refusals)
+                thermo, transport and diffusion tables with an interior row missing (refusals), thermo and
+                transport tables with fewer zones than the species of phase.txt (refused, this call loads no table;
+                in a child process the [ERROR] line names the file and the species without a zone)
 test-inert      species appended after the slots of a compiled routine are inert on every path (direct
                 call, rhs_native, analytical Jacobian, jac_native) with sentinel-filled outputs
 test-rhs-range  rhs_native/jac_native bail out (F = -1, zero Jacobian) outside the RATE tables as

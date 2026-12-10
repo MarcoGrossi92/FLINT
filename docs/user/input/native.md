@@ -440,6 +440,12 @@ Species zones appear in **same order** as in `phase.txt`:
 6. ...
 7. CH3O2 (last)
 
+Zone i is read as species i of `phase.txt`; the same holds for `transport.dat`. A
+`thermo.dat` or `transport.dat` with fewer zones than the species of `phase.txt` is refused (`read_idealgas_thermo`
+returns `ios = 4`, `read_idealgas_transport` `ios = 2`) with an `[ERROR]` line on standard output and standard error
+that names the file and the species without a zone: those whose name no zone title holds, or, when the titles are
+not the species names, the species after the last zone.
+
 **File Size:** ~15 MB (CORIA: 17 species × 15000 points × ~60 bytes/line)
 
 ---

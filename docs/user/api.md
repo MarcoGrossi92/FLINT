@@ -208,8 +208,10 @@ Module `FLINT_Lib_Thermodynamic`. Every procedure is `pure`.
 | `call check_gas_state(rhoi, p, error)` | Raises every `rhoi` to at least 1e-20; `error` = 1 for `p < 0`, 2 for a temperature out of `Tmin..Tmax`, 0 otherwise |
 
 The primitive variables are `(rhoi(1:ns), u(1:nd), p)` and the conservative ones `(rhoi(1:ns), rho*u(1:nd), rho*E0)`,
-for `nd` velocity components. `cons2prim` finds the temperature by Newton iterations on the energy from the guess
-`T` (relative tolerance 1e-6, at most 20 iterations).
+for `nd` velocity components. `cons2prim` finds the temperature that gives the energy exactly, inverting the 1 K
+table to round-off: `prim2cons(cons2prim(cons, T))` returns `cons`. `T` is a first guess, the bin of the table
+searched first (the previous temperature of the cell); there is no tolerance. An energy outside the table gives a
+temperature outside `Tmin..Tmax`, which `check_gas_state` flags.
 
 ### Real fluid
 

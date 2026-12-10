@@ -9,6 +9,13 @@ a major, a minor and a patch release of FLINT may change.
 
 ## [Unreleased]
 
+### Fixed
+
+- `cons2prim` inverts the energy table exactly: `prim2cons(cons2prim(cons))` returns the energy to round-off (it
+  was off by about 1e-11 per call, more with an energy near zero). Results change in the last digits. Issue #18.
+- The 0 K row the thermo loader adds holds `h(1 K) - cp(1 K) * 1 K`, along the constant `cp` of that row: it was 0,
+  so the enthalpy jumped by the formation enthalpy between 0 and 1 K.
+
 ## [2.1.0] - 2026-11-13
 
 ### Added

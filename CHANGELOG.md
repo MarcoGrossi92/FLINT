@@ -9,6 +9,8 @@ a major, a minor and a patch release of FLINT may change.
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-10
+
 ### Fixed
 
 - `cons2prim` inverts the energy table exactly: `prim2cons(cons2prim(cons))` returns the energy to round-off (it

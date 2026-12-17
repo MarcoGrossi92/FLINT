@@ -5,6 +5,7 @@ module FLINT_Lib_Chemistry_falloff
   private
   public :: f_k_troe
   public :: f_k_lindemann
+  public :: f_k_plog
   public :: f_reverse
   public :: f_F
 
@@ -72,6 +73,54 @@ contains
     rate(2) = f_reverse(rate(1), kc)
 
   end function f_k_troe
+
+  !> Forward and backward rate coefficients of a pressure-dependent Arrhenius (PLOG)
+  !> reaction at temperature (Tint, Tdiff) and natural log of pressure `lnp` = ln(p [Pa]).
+  !> Follow Cantera's PlogRate convention: interpolate ln(k) linearly in ln(p) between
+  !> the two bracketing pressure levels, and clamp to the nearest endpoint outside the
+  !> tabulated pressure range (including single-level tables and vacuum, where callers
+  !> pass lnp = -huge(1d0)). Tabulated values are stored as ln(max(k, 1d-300)), matching
+  !> Cantera 3.x's underflow floor; kc <= 0 marks an irreversible reaction (rate(2) = 0).
+  pure function f_k_plog(ireact, Tint, Tdiff, lnp) result(rate)
+    integer, intent(in) :: ireact
+    integer, intent(in) :: Tint(2)
+    real(8), intent(in) :: Tdiff
+    real(8), intent(in) :: lnp
+    real(8) :: rate(2)
+    integer :: np, lo, hi, mid
+    real(8) :: lnk, lnk1, lnk2, w, kc
+
+    np = plog_rxn(ireact)%np
+    if (np == 1 .or. lnp <= plog_rxn(ireact)%lnp(1)) then
+      lnk = plog_rxn(ireact)%lnk(Tint(1), 1) + &
+            (plog_rxn(ireact)%lnk(Tint(2), 1) - plog_rxn(ireact)%lnk(Tint(1), 1)) * Tdiff
+    else if (lnp >= plog_rxn(ireact)%lnp(np)) then
+      lnk = plog_rxn(ireact)%lnk(Tint(1), np) + &
+            (plog_rxn(ireact)%lnk(Tint(2), np) - plog_rxn(ireact)%lnk(Tint(1), np)) * Tdiff
+    else
+      lo = 1
+      hi = np
+      do while (hi - lo > 1)
+        mid = (lo + hi) / 2
+        if (plog_rxn(ireact)%lnp(mid) <= lnp) then
+          lo = mid
+        else
+          hi = mid
+        endif
+      enddo
+      w = (lnp - plog_rxn(ireact)%lnp(lo)) * plog_rxn(ireact)%inv_dlnp(lo)
+      lnk1 = plog_rxn(ireact)%lnk(Tint(1), lo) + &
+             (plog_rxn(ireact)%lnk(Tint(2), lo) - plog_rxn(ireact)%lnk(Tint(1), lo)) * Tdiff
+      lnk2 = plog_rxn(ireact)%lnk(Tint(1), hi) + &
+             (plog_rxn(ireact)%lnk(Tint(2), hi) - plog_rxn(ireact)%lnk(Tint(1), hi)) * Tdiff
+      lnk = lnk1 + (lnk2 - lnk1) * w
+    endif
+
+    rate(1) = exp(lnk)
+    kc = f_kc_plog(ireact, Tint, Tdiff)
+    rate(2) = f_reverse(rate(1), kc)
+
+  end function f_k_plog
 
   ! Reverse rate coefficient from the forward one and the equilibrium constant
   ! (concentration units) tabulated in the k_c column of chemistry-Troe.dat /

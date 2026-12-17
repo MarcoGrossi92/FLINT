@@ -284,6 +284,7 @@ contains
     real(8) :: coi(ns), Tdiff
     real(8) :: prod_fwd, prod_rev, deltani, k(2)
     real(8) :: rate_fwd, rate_rev, net_rate, coM
+    real(8) :: pres, lnp
     integer :: ir
 
     do is = 1, ns
@@ -402,6 +403,34 @@ contains
       enddo
 
     enddo
+
+    ! Loop over pressure-dependent Arrhenius (PLOG) reactions
+    if (nrc_plog > 0) then
+      ! Ideal-gas pressure from molar concentrations [kmol/m^3] and temperature [K] -> [Pa]
+      pres = sum(coi(1:ns)) * Runiv * temp
+      if (pres > 0d0) then
+        lnp = log(pres)
+      else
+        lnp = -huge(1d0)
+      endif
+      do ir = 1, nrc_plog
+        prod_fwd = 1.0d0
+        prod_rev = 1.0d0
+        do is = 1, ns
+          if (ni1_plog_tab(is, ir) /= 0d0) prod_fwd = prod_fwd * pow_order(coi(is), ni1_plog_tab(is, ir))
+          if (ni2_plog_tab(is, ir) /= 0d0) prod_rev = prod_rev * pow_order(coi(is), ni2_plog_tab(is, ir))
+        enddo
+        k = f_k_plog(ir, Tint, Tdiff, lnp)
+        rate_fwd = k(1) * prod_fwd
+        rate_rev = k(2) * prod_rev
+        net_rate = rate_fwd - rate_rev
+
+        do is = 1, ns
+          deltani = ni2_plog_tab(is, ir) - ni1_plog_tab(is, ir)
+          omegadot(is) = omegadot(is) + Wm_tab(is) * deltani * net_rate
+        enddo
+      enddo
+    endif
 
   end subroutine general
 

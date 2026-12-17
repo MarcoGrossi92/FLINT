@@ -2,7 +2,7 @@ module FLINT_Lib_Chemistry_data
   implicit none
 
   integer                              :: nrc
-  integer, dimension(:), allocatable   :: rxn_type ! 0 -> Arrhenius, 1 -> Troe, 2 -> Lindemann
+  integer, dimension(:), allocatable   :: rxn_type ! 0 -> Arrhenius, 1 -> Troe, 2 -> Lindemann, 3 -> PLOG
   !> Temperature bounds [K] of the loaded rate tables: every table below is
   !> allocated as tab(T_tab_min:T_tab_max, :) and row T holds the rate at T kelvin
   !> (the first row of chemistry-*.dat gives T_tab_min, e.g. 1 K for the tables of
@@ -10,20 +10,32 @@ module FLINT_Lib_Chemistry_data
   integer                              :: T_tab_min = 1
   integer                              :: T_tab_max = 0
   ! Arrhenius
-  integer                              :: nrc_arrh
+  integer                              :: nrc_arrh = 0
   real(8), dimension(:,:), allocatable :: kf_tab
   real(8), dimension(:,:), allocatable :: kb_tab
   ! Falloff-Troe
-  integer                              :: nrc_troe
+  integer                              :: nrc_troe = 0
   real(8), dimension(:,:), allocatable :: kinf_troe_tab
   real(8), dimension(:,:), allocatable :: k0_troe_tab
   real(8), dimension(:,:), allocatable :: kc_troe_tab
   real(8), dimension(:,:), allocatable :: Fcent_tab
   ! Falloff-Lindemann
-  integer                              :: nrc_lindemann
+  integer                              :: nrc_lindemann = 0
   real(8), dimension(:,:), allocatable :: kinf_lind_tab
   real(8), dimension(:,:), allocatable :: k0_lind_tab
   real(8), dimension(:,:), allocatable :: kc_lind_tab
+  !> Pressure-dependent Arrhenius (PLOG): each reaction holds its own pressure grid
+  !> (strictly ascending in Pa) and log-rate table ln(max(k_f(T, p_k), 1e-300)) on
+  !> T_tab_min:T_tab_max, precomputed at load time from chemistry-Plog.dat.
+  type :: plog_rxn_t
+    integer                              :: np = 0
+    real(8), dimension(:), allocatable   :: lnp       ! (1:np) ln(p [Pa])
+    real(8), dimension(:), allocatable   :: inv_dlnp  ! (1:max(np-1,1)) 1 / (lnp(k+1) - lnp(k))
+    real(8), dimension(:,:), allocatable :: lnk       ! (T_tab_min:T_tab_max, 1:np)
+  end type plog_rxn_t
+  integer                              :: nrc_plog = 0
+  type(plog_rxn_t), allocatable        :: plog_rxn(:)
+  real(8), dimension(:,:), allocatable :: kc_plog_tab
   ! Arrhenius (for the general loop only)
   !> Forward reaction orders of the Arrhenius reactions from the optional 'Reaction orders' block
   !> of chemistry-info.txt: ord_arrh_tab(is, ir) = order of species is in the
@@ -47,6 +59,9 @@ module FLINT_Lib_Chemistry_data
   real(8), dimension(:,:), allocatable :: ni1_lind_tab
   real(8), dimension(:,:), allocatable :: ni2_lind_tab
   real(8), dimension(:,:), allocatable :: epsch_lind_tab
+  ! PLOG (for the general loop only)
+  real(8), dimension(:,:), allocatable :: ni1_plog_tab
+  real(8), dimension(:,:), allocatable :: ni2_plog_tab
 
 contains
 
@@ -203,11 +218,25 @@ contains
 
   end function f_Fcent
 
+  pure function f_kc_plog(ireact,Tint,Tdiff) result(result)
+    implicit none
+    integer, intent(in) :: ireact, Tint(2)
+    real(8), intent(in) :: Tdiff
+    real(8) :: a, b
+    real(8) :: result
+
+    a = kc_plog_tab(Tint(1),ireact)
+    b = kc_plog_tab(Tint(2),ireact)
+    result = a+(b-a)*Tdiff
+
+  end function f_kc_plog
+
   ! Free all chemistry data
   subroutine free_chemistry_data()
     implicit none
     if (allocated(rxn_type)) deallocate(rxn_type)
     T_tab_min = 1; T_tab_max = 0
+    nrc_arrh = 0; nrc_troe = 0; nrc_lindemann = 0; nrc_plog = 0
     if (allocated(kf_tab)) deallocate(kf_tab)
     if (allocated(kb_tab)) deallocate(kb_tab)
     if (allocated(kinf_lind_tab)) deallocate(kinf_lind_tab)
@@ -217,6 +246,8 @@ contains
     if (allocated(k0_troe_tab)) deallocate(k0_troe_tab)
     if (allocated(kc_troe_tab)) deallocate(kc_troe_tab)
     if (allocated(Fcent_tab)) deallocate(Fcent_tab)
+    if (allocated(plog_rxn)) deallocate(plog_rxn)
+    if (allocated(kc_plog_tab)) deallocate(kc_plog_tab)
     have_orders = .false.
     orders_block_warned = .false.
     if (allocated(ord_arrh_tab)) deallocate(ord_arrh_tab)
@@ -229,6 +260,8 @@ contains
     if (allocated(ni1_troe_tab)) deallocate(ni1_troe_tab)
     if (allocated(ni2_troe_tab)) deallocate(ni2_troe_tab)
     if (allocated(epsch_troe_tab)) deallocate(epsch_troe_tab)
+    if (allocated(ni1_plog_tab)) deallocate(ni1_plog_tab)
+    if (allocated(ni2_plog_tab)) deallocate(ni2_plog_tab)
   end subroutine free_chemistry_data
 
   !> WARNING (once) of the general procedure for a chemistry-info.txt without the 'Reaction orders' block

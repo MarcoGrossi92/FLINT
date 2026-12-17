@@ -3,10 +3,10 @@
 ! 1 -> info file not found
 ! 2 -> error reading info file
 ! 3 -> table file not found
-! 4 -> error reading table file (also: fewer zones than reactions of that type)
-! 5 -> table value not admissible (a negative falloff rate coefficient, or a non-finite F_cent)
-! 6 -> chemistry-Arrhenius.dat does not cover the thermo temperature range, a falloff table is not
-!      on the grid of chemistry-Arrhenius.dat, or a rate table is not on a 1 K step
+! 4 -> error reading table file (also: fewer zones than reactions of that type, or malformed chemistry-Plog.dat)
+! 5 -> table value not admissible (negative falloff/PLOG rate coefficient, non-finite F_cent/k_c/k_p, or invalid PLOG pressures)
+! 6 -> rate tables do not cover the thermo temperature range, do not share one temperature grid,
+!      or a rate table is not on a 1 K step
 
 module FLINT_Load_Chemistry
   use iso_fortran_env, only: I4 => int32, R8 => real64
@@ -26,16 +26,22 @@ contains
     character(len=*), intent(out), optional :: mech_name
     integer :: idum, unitfile
     type(ORION_data)  :: orion
-    integer :: i, j, ios, j0, j1, j2
-    integer :: Ti1, Ti2, dummy23, Tt1, Tt2, Tf, iz
-    character(len=32):: chardum
+    integer :: i, j, k, ios, j0, j1, j2, j3
+    integer :: Ti1, Ti2, dummy23, Tt1, Tt2, Tf, iz, Tt
+    character(len=64)  :: chardum, kw
     character(len=256) :: line
-    integer :: nord, isp
-    real(8) :: order
+    character(len=:), allocatable :: plog_file
+    integer :: nord, isp, nr_file, np_file
+    real(8) :: order, rdum, Trow, kcrow
+    real(8), allocatable :: p_tmp(:), k_tmp(:)
+    logical :: have_T_grid
 
     nrc_arrh = 0
     nrc_troe = 0
     nrc_lindemann = 0
+    nrc_plog = 0
+    have_T_grid = .false.
+    Ti1 = 1; Ti2 = 0
 
     !! Info
     if (present(folder)) then
@@ -62,8 +68,12 @@ contains
       if (ios/=0) then; ios = 2; close(unitfile); return; endif
     endif
     read(unitfile,*,iostat=ios)
-    read(unitfile,'(A17,I4)',iostat=ios) chardum, nrc
+    read(unitfile,'(A)',iostat=ios) line
     if (ios/=0) then; ios = 2; close(unitfile); return; endif
+    j = index(line, '=')
+    if (j <= 0) then; ios = 2; close(unitfile); return; endif
+    read(line(j+1:), *, iostat=ios) nrc
+    if (ios/=0 .or. nrc < 0) then; ios = 2; close(unitfile); return; endif
     do j = 1, 4; read(unitfile,*,iostat=ios); enddo
     ! Read reaction type
     allocate(rxn_type(1:nrc))
@@ -76,6 +86,9 @@ contains
       elseif (index(trim(chardum),'Lindemann')>0) then
         nrc_lindemann = nrc_lindemann + 1
         rxn_type(j) = 2
+      elseif (index(trim(chardum),'pressure-dependent-Arrhenius')>0) then
+        nrc_plog = nrc_plog + 1
+        rxn_type(j) = 3
       else
         nrc_arrh = nrc_arrh + 1
         rxn_type(j) = 0
@@ -95,10 +108,14 @@ contains
       allocate(ni2_lind_tab(1:ns+1,1:nrc_lindemann))
       allocate(epsch_lind_tab(1:ns+1,1:nrc_lindemann))
     endif
+    if (nrc_plog>0) then
+      allocate(ni1_plog_tab(1:ns+1,1:nrc_plog))
+      allocate(ni2_plog_tab(1:ns+1,1:nrc_plog))
+    endif
     ! Read reaction info
     read(unitfile,*,iostat=ios)
     read(unitfile,*,iostat=ios)
-    j0 = 0; j1 = 0; j2 = 0
+    j0 = 0; j1 = 0; j2 = 0; j3 = 0
     do j = 1, nrc
       if (rxn_type(j)==0) then
         j0 = j0+1
@@ -114,6 +131,11 @@ contains
         j2 = j2+1
         do i = 1, ns+1
           read(unitfile,*,iostat=ios)idum,chardum,ni1_lind_tab(i,j2),ni2_lind_tab(i,j2),epsch_lind_tab(i,j2)
+        enddo
+      elseif (rxn_type(j)==3) then
+        j3 = j3+1
+        do i = 1, ns+1
+          read(unitfile,*,iostat=ios)idum,chardum,ni1_plog_tab(i,j3),ni2_plog_tab(i,j3),rdum
         enddo
       endif
     enddo 
@@ -175,69 +197,72 @@ contains
     if (.not. have_orders .and. general_selected) call warn_no_orders_block()
 
     !! Rate Arrhenius
-    if (present(folder)) then
-      ios = tec_read_structured_multiblock(orion=orion, filename=trim(folder)//'/'//trim(FLINT_phase_prefix)//'chemistry-Arrhenius.dat')
-      if (ios/=0) ios = tec_read_structured_multiblock(orion=orion, filename=trim(folder)//'/'//trim(FLINT_phase_prefix)//'chemistry-Arrhenius.szplt')
-    else
-      ios = tec_read_structured_multiblock(orion=orion, filename=trim('INPUT/')//trim(FLINT_phase_prefix)//'chemistry-Arrhenius.dat')
-      if (ios/=0) ios = tec_read_structured_multiblock(orion=orion, filename=trim('INPUT/')//trim(FLINT_phase_prefix)//'chemistry-Arrhenius.szplt')
-    endif
-    if (ios/=0) then
-      ios = 3
-      return
-    endif
-    ! A reaction type without tables of its own (e.g. falloff-SRI) is counted as Arrhenius above:
-    ! the file then has fewer zones than Arrhenius-type reactions and the copy below indexed past
-    ! its last zone (segmentation fault in RELEASE, bounds error under -check all).
-    if (size(orion%block) < nrc_arrh) then
-      write(line,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Arrhenius.dat has ', size(orion%block), &
-        ' zones for ', nrc_arrh, ' Arrhenius-type reactions (a reaction type without tables, e.g. falloff-SRI?)'
-      write(*,'(A)') trim(line)
-      write(error_unit,'(A)') trim(line)
-      ios = 4
-      return
-    endif
-    ! 1 K step in every zone: row T is the rate at T kelvin (all zones are copied on the grid of zone 1)
-    iz = grid_1K_zone(orion, nrc_arrh, Ti1, Ti2)
-    if (iz /= 0) then
-      write(line,'(A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Arrhenius.dat zone ', iz, ' is not on the 1 K grid ', &
-        Ti1, '..', Ti2, ' K (first row and row count of zone 1): row T must be the rate at T kelvin'
-      write(*,'(A)') trim(line)
-      write(error_unit,'(A)') trim(line)
-      ios = 6
-      return
-    endif
-    T_tab_min = Ti1; T_tab_max = Ti2   ! row T of every rate table = rate at T kelvin
-    ! Table range contract: row T of a rate table is the rate at T kelvin (the
-    ! tables are allocated on their own first and last row), and the source terms
-    ! need a rate at every temperature of the thermo tables. A rate table that
-    ! covers the thermo range is accepted, also when it extends beyond it (e.g.
-    ! the 1..15000 K tables of a database folder with thermo tables regenerated
-    ! on a narrower range: the rows are read at T kelvin and rhs_native/jac_native
-    ! guard both ranges); a rate table that starts above or ends below the thermo
-    ! tables is refused: the kinetics would read rows outside it.
-    if (allocated(cp_tab)) then
-      Tf = merge(1, Tmin, Tmin == 0)
-      if (Ti1 > Tf .or. Ti2 < Tmax) then
-        write(*,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Arrhenius.dat covers ', Ti1, '..', Ti2, &
-          ' K, the thermo tables ', Tf, '..', Tmax, ' K: the rate tables must cover the thermo temperature range'
-        write(error_unit,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Arrhenius.dat covers ', Ti1, '..', Ti2, &
-          ' K, the thermo tables ', Tf, '..', Tmax, ' K: the rate tables must cover the thermo temperature range'
+    if (nrc_arrh > 0) then
+      if (present(folder)) then
+        ios = tec_read_structured_multiblock(orion=orion, filename=trim(folder)//'/'//trim(FLINT_phase_prefix)//'chemistry-Arrhenius.dat')
+        if (ios/=0) ios = tec_read_structured_multiblock(orion=orion, filename=trim(folder)//'/'//trim(FLINT_phase_prefix)//'chemistry-Arrhenius.szplt')
+      else
+        ios = tec_read_structured_multiblock(orion=orion, filename=trim('INPUT/')//trim(FLINT_phase_prefix)//'chemistry-Arrhenius.dat')
+        if (ios/=0) ios = tec_read_structured_multiblock(orion=orion, filename=trim('INPUT/')//trim(FLINT_phase_prefix)//'chemistry-Arrhenius.szplt')
+      endif
+      if (ios/=0) then
+        ios = 3
+        return
+      endif
+      ! A reaction type without tables of its own (e.g. falloff-SRI) is counted as Arrhenius above:
+      ! the file then has fewer zones than Arrhenius-type reactions and the copy below indexed past
+      ! its last zone (segmentation fault in RELEASE, bounds error under -check all).
+      if (size(orion%block) < nrc_arrh) then
+        write(line,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Arrhenius.dat has ', size(orion%block), &
+          ' zones for ', nrc_arrh, ' Arrhenius-type reactions (a reaction type without tables, e.g. falloff-SRI?)'
+        write(*,'(A)') trim(line)
+        write(error_unit,'(A)') trim(line)
+        ios = 4
+        return
+      endif
+      ! 1 K step in every zone: row T is the rate at T kelvin (all zones are copied on the grid of zone 1)
+      iz = grid_1K_zone(orion, nrc_arrh, Ti1, Ti2)
+      if (iz /= 0) then
+        write(line,'(A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Arrhenius.dat zone ', iz, ' is not on the 1 K grid ', &
+          Ti1, '..', Ti2, ' K (first row and row count of zone 1): row T must be the rate at T kelvin'
+        write(*,'(A)') trim(line)
+        write(error_unit,'(A)') trim(line)
         ios = 6
         return
       endif
+      T_tab_min = Ti1; T_tab_max = Ti2   ! row T of every rate table = rate at T kelvin
+      have_T_grid = .true.
+      ! Table range contract: row T of a rate table is the rate at T kelvin (the
+      ! tables are allocated on their own first and last row), and the source terms
+      ! need a rate at every temperature of the thermo tables. A rate table that
+      ! covers the thermo range is accepted, also when it extends beyond it (e.g.
+      ! the 1..15000 K tables of a database folder with thermo tables regenerated
+      ! on a narrower range: the rows are read at T kelvin and rhs_native/jac_native
+      ! guard both ranges); a rate table that starts above or ends below the thermo
+      ! tables is refused: the kinetics would read rows outside it.
+      if (allocated(cp_tab)) then
+        Tf = merge(1, Tmin, Tmin == 0)
+        if (Ti1 > Tf .or. Ti2 < Tmax) then
+          write(*,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Arrhenius.dat covers ', Ti1, '..', Ti2, &
+            ' K, the thermo tables ', Tf, '..', Tmax, ' K: the rate tables must cover the thermo temperature range'
+          write(error_unit,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Arrhenius.dat covers ', Ti1, '..', Ti2, &
+            ' K, the thermo tables ', Tf, '..', Tmax, ' K: the rate tables must cover the thermo temperature range'
+          ios = 6
+          return
+        endif
+      endif
+      allocate(kf_tab(Ti1:Ti2, 1:nrc_arrh))
+      allocate(kb_tab(Ti1:Ti2, 1:nrc_arrh))
+      dummy23 = lbound(orion%block(1)%vars, dim=3)
+      do i = 1, nrc_arrh
+        kf_tab(Ti1:Ti2,i) = orion%block(i)%vars(1,:,dummy23,dummy23)
+        kb_tab(Ti1:Ti2,i) = orion%block(i)%vars(2,:,dummy23,dummy23)
+      enddo
     endif
-    allocate(kf_tab(Ti1:Ti2, 1:nrc_arrh))
-    allocate(kb_tab(Ti1:Ti2, 1:nrc_arrh))
-    dummy23 = lbound(orion%block(1)%vars, dim=3)
-    do i = 1, nrc_arrh
-      kf_tab(Ti1:Ti2,i) = orion%block(i)%vars(1,:,dummy23,dummy23)
-      kb_tab(Ti1:Ti2,i) = orion%block(i)%vars(2,:,dummy23,dummy23)
-    enddo
 
     !! Rate Troe
     if (nrc_troe/=0) then
-      deallocate(orion%block)
+      if (allocated(orion%block)) deallocate(orion%block)
       if (present(folder)) then
         ios = tec_read_structured_multiblock(orion=orion, filename=trim(folder)//'/'//trim(FLINT_phase_prefix)//'chemistry-Troe.dat')
         if (ios/=0) ios = tec_read_structured_multiblock(orion=orion, filename=trim(folder)//'/'//trim(FLINT_phase_prefix)//'chemistry-Troe.szplt')
@@ -257,7 +282,7 @@ contains
         ios = 4
         return
       endif
-      ! Table range contract: the falloff tables share the grid of the Arrhenius table
+      ! Table range contract: all rate tables share one 1 K temperature grid
       iz = grid_1K_zone(orion, nrc_troe, Tt1, Tt2)
       if (iz /= 0) then
         write(line,'(A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Troe.dat zone ', iz, ' is not on the 1 K grid ', &
@@ -267,7 +292,20 @@ contains
         ios = 6
         return
       endif
-      if (Tt1 /= Ti1 .or. Tt2 /= Ti2) then
+      if (.not. have_T_grid) then
+        Ti1 = Tt1; Ti2 = Tt2; T_tab_min = Ti1; T_tab_max = Ti2; have_T_grid = .true.
+        if (allocated(cp_tab)) then
+          Tf = merge(1, Tmin, Tmin == 0)
+          if (Ti1 > Tf .or. Ti2 < Tmax) then
+            write(*,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Troe.dat covers ', Ti1, '..', Ti2, &
+              ' K, the thermo tables ', Tf, '..', Tmax, ' K: the rate tables must cover the thermo temperature range'
+            write(error_unit,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Troe.dat covers ', Ti1, '..', Ti2, &
+              ' K, the thermo tables ', Tf, '..', Tmax, ' K: the rate tables must cover the thermo temperature range'
+            ios = 6
+            return
+          endif
+        endif
+      elseif (Tt1 /= Ti1 .or. Tt2 /= Ti2) then
         write(*,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Troe.dat covers ', Tt1, '..', Tt2, &
           ' K, chemistry-Arrhenius.dat ', Ti1, '..', Ti2, ' K: every rate table must share one temperature grid'
         write(error_unit,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Troe.dat covers ', Tt1, '..', Tt2, &
@@ -303,7 +341,7 @@ contains
   
     !! Rate Lindemann
     if (nrc_lindemann/=0) then
-      deallocate(orion%block)
+      if (allocated(orion%block)) deallocate(orion%block)
       if (present(folder)) then
         ios = tec_read_structured_multiblock(orion=orion, filename=trim(folder)//'/'//trim(FLINT_phase_prefix)//'chemistry-Lindemann.dat')
         if (ios/=0) ios = tec_read_structured_multiblock(orion=orion, filename=trim(folder)//'/'//trim(FLINT_phase_prefix)//'chemistry-Lindemann.szplt')
@@ -323,7 +361,7 @@ contains
         ios = 4
         return
       endif
-      ! Table range contract: the falloff tables share the grid of the Arrhenius table
+      ! Table range contract: all rate tables share one 1 K temperature grid
       iz = grid_1K_zone(orion, nrc_lindemann, Tt1, Tt2)
       if (iz /= 0) then
         write(line,'(A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Lindemann.dat zone ', iz, ' is not on the 1 K grid ', &
@@ -333,7 +371,20 @@ contains
         ios = 6
         return
       endif
-      if (Tt1 /= Ti1 .or. Tt2 /= Ti2) then
+      if (.not. have_T_grid) then
+        Ti1 = Tt1; Ti2 = Tt2; T_tab_min = Ti1; T_tab_max = Ti2; have_T_grid = .true.
+        if (allocated(cp_tab)) then
+          Tf = merge(1, Tmin, Tmin == 0)
+          if (Ti1 > Tf .or. Ti2 < Tmax) then
+            write(*,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Lindemann.dat covers ', Ti1, '..', Ti2, &
+              ' K, the thermo tables ', Tf, '..', Tmax, ' K: the rate tables must cover the thermo temperature range'
+            write(error_unit,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Lindemann.dat covers ', Ti1, '..', Ti2, &
+              ' K, the thermo tables ', Tf, '..', Tmax, ' K: the rate tables must cover the thermo temperature range'
+            ios = 6
+            return
+          endif
+        endif
+      elseif (Tt1 /= Ti1 .or. Tt2 /= Ti2) then
         write(*,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Lindemann.dat covers ', Tt1, '..', Tt2, &
           ' K, chemistry-Arrhenius.dat ', Ti1, '..', Ti2, ' K: every rate table must share one temperature grid'
         write(error_unit,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Lindemann.dat covers ', Tt1, '..', Tt2, &
@@ -362,6 +413,204 @@ contains
         enddo
       enddo
     endif
+
+    !! Rate PLOG (plain-text format 1, variable pressure grid per reaction)
+    if (nrc_plog > 0) then
+      if (allocated(orion%block)) deallocate(orion%block)
+      if (present(folder)) then
+        plog_file = trim(folder)//'/'//trim(FLINT_phase_prefix)//'chemistry-Plog.dat'
+      else
+        plog_file = 'INPUT/'//trim(FLINT_phase_prefix)//'chemistry-Plog.dat'
+      endif
+      open(newunit=unitfile, file=plog_file, form='formatted', status='old', action='read', iostat=ios)
+      if (ios /= 0) then
+        call say_err('[ERROR] FLINT read_chemistry: cannot open '//plog_file)
+        ios = 3
+        return
+      endif
+      call next_plog_line(unitfile, line, ios)
+      if (ios /= 0 .or. trim(adjustl(line)) /= 'format 1') then
+        call say_err('[ERROR] FLINT read_chemistry: chemistry-Plog.dat must start with "format 1"')
+        close(unitfile); ios = 4; return
+      endif
+      call next_plog_line(unitfile, line, ios)
+      if (ios /= 0) then
+        call say_err('[ERROR] FLINT read_chemistry: chemistry-Plog.dat missing "reactions" header')
+        close(unitfile); ios = 4; return
+      endif
+      read(line, *, iostat=ios) kw, nr_file
+      if (ios /= 0 .or. trim(kw) /= 'reactions' .or. nr_file /= nrc_plog) then
+        write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction count does not match ', &
+          nrc_plog, ' PLOG reactions in chemistry-info.txt'
+        call say_err(trim(line))
+        close(unitfile); ios = 4; return
+      endif
+      allocate(plog_rxn(1:nrc_plog))
+      do i = 1, nrc_plog
+        call next_plog_line(unitfile, line, ios)
+        if (ios /= 0) then
+          call say_err('[ERROR] FLINT read_chemistry: chemistry-Plog.dat ended before reading all PLOG reactions')
+          close(unitfile); ios = 4; return
+        endif
+        read(line, *, iostat=ios) kw, idum
+        if (ios /= 0 .or. trim(kw) /= 'reaction' .or. idum /= i) then
+          write(line,'(A,I0)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat expected "reaction ', i
+          call say_err(trim(line)//'"')
+          close(unitfile); ios = 4; return
+        endif
+        call next_plog_line(unitfile, line, ios)
+        if (ios /= 0) then; close(unitfile); ios = 4; return; endif
+        read(line, *, iostat=ios) kw, np_file
+        if (ios /= 0 .or. trim(kw) /= 'pressures' .or. np_file < 1) then
+          write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+            ' has invalid "pressures" header (need np >= 1)'
+          call say_err(trim(line))
+          close(unitfile); ios = 4; return
+        endif
+        allocate(p_tmp(1:np_file), k_tmp(1:np_file))
+        read(unitfile, *, iostat=ios) p_tmp(1:np_file)
+        if (ios /= 0) then
+          write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' malformed pressure list'
+          call say_err(trim(line))
+          close(unitfile); ios = 4; return
+        endif
+        do k = 1, np_file
+          if (nan_bits(p_tmp(k)) .or. p_tmp(k) <= 0d0) then
+            write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+              ' pressure must be finite and positive'
+            call say_err(trim(line))
+            close(unitfile); ios = 5; return
+          endif
+          if (k >= 2) then
+            if (p_tmp(k) <= p_tmp(k-1)) then
+              write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+                ' pressures must be strictly ascending'
+              call say_err(trim(line))
+              close(unitfile); ios = 5; return
+            endif
+          endif
+        enddo
+        call next_plog_line(unitfile, line, ios)
+        if (ios /= 0) then; close(unitfile); ios = 4; return; endif
+        read(line, *, iostat=ios) kw, Tt1, Tt2
+        if (ios /= 0 .or. trim(kw) /= 'temperatures') then
+          write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' invalid "temperatures" header'
+          call say_err(trim(line))
+          close(unitfile); ios = 4; return
+        endif
+        if (Tt2 < Tt1) then
+          write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' has T2 < T1'
+          call say_err(trim(line))
+          close(unitfile); ios = 6; return
+        endif
+        if (.not. have_T_grid) then
+          Ti1 = Tt1; Ti2 = Tt2; T_tab_min = Ti1; T_tab_max = Ti2; have_T_grid = .true.
+          if (allocated(cp_tab)) then
+            Tf = merge(1, Tmin, Tmin == 0)
+            if (Ti1 > Tf .or. Ti2 < Tmax) then
+              write(line,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat covers ', Ti1, '..', Ti2, &
+                ' K, the thermo tables ', Tf, '..', Tmax, ' K: the rate tables must cover the thermo temperature range'
+              call say_err(trim(line))
+              close(unitfile); ios = 6; return
+            endif
+          endif
+        elseif (Tt1 /= Ti1 .or. Tt2 /= Ti2) then
+          write(line,'(A,I0,A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+            ' covers ', Tt1, '..', Tt2, ' K, expected ', Ti1, '..', Ti2, ' K: every rate table must share one temperature grid'
+          call say_err(trim(line))
+          close(unitfile); ios = 6; return
+        endif
+        if (.not. allocated(kc_plog_tab)) allocate(kc_plog_tab(Ti1:Ti2, 1:nrc_plog))
+        plog_rxn(i)%np = np_file
+        allocate(plog_rxn(i)%lnp(1:np_file))
+        allocate(plog_rxn(i)%inv_dlnp(1:max(np_file - 1, 1)))
+        allocate(plog_rxn(i)%lnk(Ti1:Ti2, 1:np_file))
+        plog_rxn(i)%inv_dlnp = 0d0
+        do k = 1, np_file
+          plog_rxn(i)%lnp(k) = log(p_tmp(k))
+        enddo
+        do k = 1, np_file - 1
+          plog_rxn(i)%inv_dlnp(k) = 1d0 / (plog_rxn(i)%lnp(k+1) - plog_rxn(i)%lnp(k))
+        enddo
+        call next_plog_line(unitfile, line, ios)
+        if (ios /= 0 .or. trim(adjustl(line)) /= 'data') then
+          write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' missing "data" keyword'
+          call say_err(trim(line))
+          close(unitfile); ios = 4; return
+        endif
+        do Tt = Ti1, Ti2
+          read(unitfile, *, iostat=ios) Trow, kcrow, k_tmp(1:np_file)
+          if (ios /= 0) then
+            write(line,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+              ' malformed or missing row at T = ', Tt, ' K'
+            call say_err(trim(line))
+            close(unitfile); ios = 4; return
+          endif
+          if (nan_bits(Trow)) then
+            write(line,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+              ' non-finite temperature at row ', Tt, ' K'
+            call say_err(trim(line))
+            close(unitfile); ios = 6; return
+          endif
+          if (nint(Trow) /= Tt) then
+            write(line,'(A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+              ' is not on the 1 K grid ', Ti1, '..', Ti2, ' K: row T must be the rate at T kelvin'
+            call say_err(trim(line))
+            close(unitfile); ios = 6; return
+          endif
+          if (nan_bits(kcrow)) then
+            write(line,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+              ' at T = ', Tt, ' K: k_c not finite: table not admissible'
+            call say_err(trim(line))
+            close(unitfile); ios = 5; return
+          endif
+          kc_plog_tab(Tt, i) = kcrow
+          do k = 1, np_file
+            if (nan_bits(k_tmp(k)) .or. k_tmp(k) < 0d0) then
+              write(line,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+                ' at T = ', Tt, ' K: k_f < 0 or not finite: table not admissible'
+              call say_err(trim(line))
+              close(unitfile); ios = 5; return
+            endif
+            ! Cantera 3.x underflow floor inside log(k): 1e-300
+            plog_rxn(i)%lnk(Tt, k) = log(max(k_tmp(k), 1d-300))
+          enddo
+        enddo
+        call next_plog_line(unitfile, line, ios)
+        if (ios /= 0 .or. trim(adjustl(line)) /= 'end reaction') then
+          write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' missing "end reaction"'
+          call say_err(trim(line))
+          close(unitfile); ios = 4; return
+        endif
+        deallocate(p_tmp, k_tmp)
+      enddo
+      close(unitfile)
+    endif
+
+  contains
+
+    subroutine say_err(msg)
+      character(len=*), intent(in) :: msg
+      write(*,'(A)') msg
+      write(error_unit,'(A)') msg
+    end subroutine say_err
+
+    subroutine next_plog_line(u, buf, stat)
+      integer, intent(in) :: u
+      character(len=*), intent(out) :: buf
+      integer, intent(out) :: stat
+      integer :: pos, m
+      do
+        read(u, '(A)', iostat=stat) buf
+        if (stat /= 0) return
+        do m = 1, len_trim(buf)
+          if (buf(m:m) == achar(9) .or. buf(m:m) == achar(13)) buf(m:m) = ' '
+        enddo
+        pos = index(buf, '#')
+        if (pos > 0) buf = buf(1:pos-1)
+        if (len_trim(buf) > 0) return
+      enddo
+    end subroutine next_plog_line
 
   end function read_chemistry
 

@@ -417,7 +417,11 @@ contains
         prod_fwd = 1.0d0
         prod_rev = 1.0d0
         do is = 1, ns
-          if (ni1_plog_tab(is, ir) /= 0d0) prod_fwd = prod_fwd * pow_order(coi(is), ni1_plog_tab(is, ir))
+          if (have_orders) then
+            if (ord_plog_tab(is, ir) /= 0d0) prod_fwd = prod_fwd * pow_order(coi(is), ord_plog_tab(is, ir))
+          else
+            if (ni1_plog_tab(is, ir) /= 0d0) prod_fwd = prod_fwd * pow_order(coi(is), ni1_plog_tab(is, ir))
+          endif
           if (ni2_plog_tab(is, ir) /= 0d0) prod_rev = prod_rev * pow_order(coi(is), ni2_plog_tab(is, ir))
         enddo
         k = f_k_plog(ir, Tint, Tdiff, lnp)

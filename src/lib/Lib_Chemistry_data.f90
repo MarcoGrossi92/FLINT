@@ -60,6 +60,7 @@ module FLINT_Lib_Chemistry_data
   real(8), dimension(:,:), allocatable :: ni2_lind_tab
   real(8), dimension(:,:), allocatable :: epsch_lind_tab
   ! PLOG (for the general loop only)
+  real(8), dimension(:,:), allocatable :: ord_plog_tab
   real(8), dimension(:,:), allocatable :: ni1_plog_tab
   real(8), dimension(:,:), allocatable :: ni2_plog_tab
 
@@ -260,6 +261,7 @@ contains
     if (allocated(ni1_troe_tab)) deallocate(ni1_troe_tab)
     if (allocated(ni2_troe_tab)) deallocate(ni2_troe_tab)
     if (allocated(epsch_troe_tab)) deallocate(epsch_troe_tab)
+    if (allocated(ord_plog_tab)) deallocate(ord_plog_tab)
     if (allocated(ni1_plog_tab)) deallocate(ni1_plog_tab)
     if (allocated(ni2_plog_tab)) deallocate(ni2_plog_tab)
   end subroutine free_chemistry_data

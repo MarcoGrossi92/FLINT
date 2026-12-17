@@ -14,6 +14,7 @@ program test
   nfail = 0
   call check_case('plog-basic', .true.)
   call check_case('plog-only', .false.)
+  call check_case('plog-orders', .false.)
   call check_underflow_and_vacuum()
   call check_refusals()
 
@@ -91,13 +92,18 @@ contains
 
       w = 0d0
       call chemistry_source(roi, T, w)
-      rerr_w = maxval(abs(w - wct)) / maxval(gross)
-      if (Tdiff == 0d0) then
-        emax_int = max(emax_int, rerr_w)
+      if (maxval(gross) == 0d0) then
+        call verdict(trim(name)//': general wdot is finite zero when gross rate is zero', &
+          all(ieee_is_finite(w)) .and. all(w == 0d0))
       else
-        emax_frac = max(emax_frac, rerr_w)
+        rerr_w = maxval(abs(w - wct)) / maxval(gross)
+        if (Tdiff == 0d0) then
+          emax_int = max(emax_int, rerr_w)
+        else
+          emax_frac = max(emax_frac, rerr_w)
+        endif
+        call verdict(trim(name)//': general wdot matches Cantera', all(ieee_is_finite(w)) .and. rerr_w <= tol)
       endif
-      call verdict(trim(name)//': general wdot matches Cantera', rerr_w <= tol)
     enddo
     close(u)
     write(*,'(A,ES9.2,A,ES9.2,A,ES9.2)') ' '//trim(name)//': max rel err (int T) k = ', kmax_int, &
@@ -224,7 +230,21 @@ contains
     call verdict('refusal: T grid mismatch with Arrhenius -> ios = 6', err == 6)
     call free_chemistry_data()
 
-    call execute_command_line('rm -rf plog/tmp-uf plog/tmp-bad plog/tmp-mis')
+    ! 12. Explicit order on a falloff-Troe reaction is still refused -> ios = 2
+    deallocate(wm_tab, Ri_tab, species_names)
+    ns = 7
+    allocate(wm_tab(7), Ri_tab(7), species_names(7))
+    species_names = [character(len=s_str_len) :: 'H2', 'O2', 'H2O', 'N2', 'H', 'O', 'OH']
+    wm_tab = [2.016d0, 31.998d0, 18.015d0, 28.014d0, 1.008d0, 15.999d0, 17.007d0]
+    Ri_tab = Runiv / wm_tab
+    call execute_command_line('rm -rf plog/tmp-fo && cp -r stoich/stoich-troe plog/tmp-fo && ' // &
+      'sed -i "/^Reaction orders/,\$d" plog/tmp-fo/chemistry-info.txt && ' // &
+      'printf "Reaction orders\n1\n2 H2 1.0\n" >> plog/tmp-fo/chemistry-info.txt')
+    err = read_chemistry(folder='plog/tmp-fo', mech_name=mech_name)
+    call verdict('refusal: explicit order on falloff-Troe -> ios = 2', err == 2)
+    call free_chemistry_data()
+
+    call execute_command_line('rm -rf plog/tmp-uf plog/tmp-bad plog/tmp-mis plog/tmp-fo')
   end subroutine check_refusals
 
   subroutine write_bad(l1, l2, l3, l4, l5, l6, l7, l8)

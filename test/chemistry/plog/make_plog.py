@@ -312,6 +312,40 @@ R:
 """
 
 
+PLOG_ORDERS_YAML = """
+units: {length: m, quantity: kmol, activation-energy: J/kmol}
+phases:
+- name: plog-orders
+  thermo: ideal-gas
+  elements: [H, O, N]
+  species: [{h2o2.yaml/species: [H2, O2, H2O, H2O2, N2]}]
+  kinetics: gas
+  reactions: [R]
+  state: {T: 1200.0, P: 1 atm}
+R:
+- equation: O2 + 1.5 H2 => 0.5 H2O2 + H2O
+  type: pressure-dependent-Arrhenius
+  orders: {H2O2: 1.0, O2: 1.0, H2: 0.0}
+  negative-orders: true
+  nonreactant-orders: true
+  rate-constants:
+  - {P: 0.1 bar, A: 1.0e5, b: 0.0, Ea: 5.0e7}
+  - {P: 1.0 bar, A: 3.0e5, b: 0.1, Ea: 4.5e7}
+  - {P: 10.0 bar, A: 1.0e6, b: 0.2, Ea: 4.0e7}
+  - {P: 100.0 bar, A: 2.5e6, b: 0.2, Ea: 4.0e7}
+- equation: 0.5 H2O2 + H2O => O2 + 1.5 H2
+  type: pressure-dependent-Arrhenius
+  orders: {H2O2: 1.5, H2O: 1.0, H2: -1.5, O2: 1.0}
+  negative-orders: true
+  nonreactant-orders: true
+  rate-constants:
+  - {P: 0.1 bar, A: 2.0e4, b: 0.0, Ea: 6.0e7}
+  - {P: 1.0 bar, A: 6.0e4, b: 0.1, Ea: 5.5e7}
+  - {P: 10.0 bar, A: 2.0e5, b: 0.2, Ea: 5.0e7}
+  - {P: 100.0 bar, A: 5.0e5, b: 0.2, Ea: 5.0e7}
+"""
+
+
 def write_fixture(name, yml, Tmin, Tmax, states):
     gas = ct.Solution(yaml=yml)
     outdir = os.path.join(HERE, name)
@@ -364,6 +398,19 @@ def main():
         (1200.0, 20.0e5, X3),
     ]
     write_fixture('plog-only', PLOG_ONLY_YAML, 1000, 1201, states_only)
+
+    Xo_all = {'H2': 0.12, 'O2': 0.08, 'H2O': 0.18, 'H2O2': 0.02, 'N2': 0.60}
+    Xo_zero_h2 = {'H2': 0.0, 'O2': 0.08, 'H2O': 0.18, 'H2O2': 0.02, 'N2': 0.72}  # H2 has order -1.5 in R2 and 0.0 in R1
+    Xo_zero_h2o2 = {'H2': 0.12, 'O2': 0.08, 'H2O': 0.18, 'H2O2': 0.0, 'N2': 0.62}  # H2O2 non-reactant order 1.0 in R1
+    states_orders = [
+        (1000.0, 0.05e5, Xo_all),
+        (1050.0, 3.00e5, Xo_all),
+        (1100.0, 25.0e5, Xo_all),
+        (1150.0, 200.0e5, Xo_all),
+        (1100.0, 3.00e5, Xo_zero_h2),
+        (1100.0, 3.00e5, Xo_zero_h2o2),
+    ]
+    write_fixture('plog-orders', PLOG_ORDERS_YAML, 1000, 1151, states_orders)
 
 
 if __name__ == '__main__':

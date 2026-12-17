@@ -150,6 +150,10 @@ contains
     have_orders = .false.
     allocate(ord_arrh_tab(1:ns, 1:nrc_arrh))
     ord_arrh_tab = ni1_arrh_tab(1:ns, 1:nrc_arrh)
+    if (nrc_plog > 0) then
+      allocate(ord_plog_tab(1:ns, 1:nrc_plog))
+      ord_plog_tab = ni1_plog_tab(1:ns, 1:nrc_plog)
+    endif
     do
       read(unitfile,'(A)',iostat=ios) line
       if (ios /= 0) exit                                   ! end of file: no block
@@ -171,11 +175,11 @@ contains
           write(error_unit,'(A,I0,A)') '[ERROR] FLINT read_chemistry: Reaction orders: reaction ', idum, ' does not exist'
           ios = 2; close(unitfile); return
         endif
-        if (rxn_type(idum) /= 0) then
+        if (rxn_type(idum) /= 0 .and. rxn_type(idum) /= 3) then
           write(*,'(A,I0,A)') '[ERROR] FLINT read_chemistry: Reaction orders: reaction ', idum, &
-            ' is a falloff reaction (orders are supported for Arrhenius-type reactions only)'
+            ' is a falloff reaction (orders are supported for Arrhenius-type and PLOG reactions only)'
           write(error_unit,'(A,I0,A)') '[ERROR] FLINT read_chemistry: Reaction orders: reaction ', idum, &
-            ' is a falloff reaction (orders are supported for Arrhenius-type reactions only)'
+            ' is a falloff reaction (orders are supported for Arrhenius-type and PLOG reactions only)'
           ios = 2; close(unitfile); return
         endif
         isp = 0
@@ -187,7 +191,11 @@ contains
           write(error_unit,'(A)') '[ERROR] FLINT read_chemistry: Reaction orders: species '//trim(chardum)//' is not in phase.txt'
           ios = 2; close(unitfile); return
         endif
-        ord_arrh_tab(isp, count(rxn_type(1:idum) == 0)) = order
+        if (rxn_type(idum) == 0) then
+          ord_arrh_tab(isp, count(rxn_type(1:idum) == 0)) = order
+        else
+          ord_plog_tab(isp, count(rxn_type(1:idum) == 3)) = order
+        endif
       enddo
       have_orders = .true.
       exit

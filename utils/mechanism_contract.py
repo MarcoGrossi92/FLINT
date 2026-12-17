@@ -144,7 +144,7 @@ def expectation(L, routine_name, str_len, cases, fallback):
     L.append('    character(*), intent(in) :: name')
     L.append('    logical, intent(out) :: found, generated')
     L.append('    character(%s), intent(out) :: routine' % str_len)
-    L.append('    integer, intent(out) :: ns_r, nrc_r(3)   ! Arrhenius, falloff-Troe, falloff-Lindemann')
+    L.append('    integer, intent(out) :: ns_r, nrc_r(4)   ! Arrhenius, falloff-Troe, falloff-Lindemann, PLOG')
     L.append('    character(%s), allocatable, intent(out) :: sp_name(:), sp_comp(:)' % str_len)
     L.append('    real(8), allocatable, intent(out) :: sp_wm(:)   ! molecular weight of each slot [kg/kmol]')
     L.append('')
@@ -155,7 +155,7 @@ def expectation(L, routine_name, str_len, cases, fallback):
         assert sp is not None and len(sp) == c['ns'], name
         L.append('    case (%s)' % fstr(name))
         L.append('      routine = %s; generated = %s; ns_r = %d' % (fstr(c['routine']), '.true.' if c['kind'] == 'generated' else '.false.', c['ns']))
-        L.append('      nrc_r = [%d, %d, %d]' % (c['nrc']['arrhenius'], c['nrc']['troe'], c['nrc']['lindemann']))
+        L.append('      nrc_r = [%d, %d, %d, %d]' % (c['nrc']['arrhenius'], c['nrc']['troe'], c['nrc']['lindemann'], c['nrc'].get('plog', 0)))
         L.append('      sp_name = [character(%s) :: &' % str_len)
         for i, sl in enumerate(sp):
             L.append('        %s%s' % (fstr(sl['name']), ', &' if i + 1 < len(sp) else ']'))
@@ -234,7 +234,7 @@ L.append(r'''  !> Elemental composition as a string: element symbols in standard
   !> chemistry call); without it, an [ERROR] line and ok = .false.
   subroutine check_mechanism_contract(name, ok, loaded)
     use FLINT_Lib_Thermodynamic, only: ns, species_names, species_composition, elements_names, wm_tab
-    use FLINT_Lib_Chemistry_data, only: nrc_arrh, nrc_troe, nrc_lindemann, rxn_type
+    use FLINT_Lib_Chemistry_data, only: nrc_arrh, nrc_troe, nrc_lindemann, nrc_plog, rxn_type
     use iso_fortran_env, only: error_unit
     implicit none
     character(*), intent(in) :: name
@@ -246,7 +246,7 @@ L.append(r'''  !> Elemental composition as a string: element symbols in standard
     character(contract_str_len), allocatable :: sp_name(:), sp_comp(:), ld_comp(:)
     real(8), allocatable :: sp_wm(:)
     real(8), parameter :: wm_tol = 0.05d0   ! kg/kmol
-    integer :: ns_r, nrc_r(3), i, nbad, nrc_l(3)
+    integer :: ns_r, nrc_r(4), i, nbad, nrc_l(4)
 
     ok = .true.
     if (present(loaded)) loaded = .true.
@@ -293,7 +293,7 @@ L.append(r'''  !> Elemental composition as a string: element symbols in standard
       name_ok = (.not. need_name) .or. (trim(species_names(i)) == trim(sp_name(i)))
       if (.not. (comp_ok .and. name_ok)) nbad = nbad + 1
     enddo
-    nrc_l = [nrc_arrh, nrc_troe, nrc_lindemann]
+    nrc_l = [nrc_arrh, nrc_troe, nrc_lindemann, nrc_plog]
     if (any(nrc_l /= nrc_r)) nbad = nbad + 1
     if (nbad > 0) then
       ! the refusal and its two lists go to standard output AND to the error unit: a solver
@@ -312,11 +312,11 @@ L.append(r'''  !> Elemental composition as a string: element symbols in standard
         write(line,'(A,I0,A)') '    ', i, ' '//trim(species_names(i))//' ['//trim(ld_comp(i))//']'
         call say(line)
       enddo
-      write(line,'(A,3(I0,A))') '  expected reactions (Arrhenius, falloff-Troe, falloff-Lindemann): ', &
-        nrc_r(1), ' ', nrc_r(2), ' ', nrc_r(3), ''
+      write(line,'(A,4(I0,A))') '  expected reactions (Arrhenius, falloff-Troe, falloff-Lindemann, PLOG): ', &
+        nrc_r(1), ' ', nrc_r(2), ' ', nrc_r(3), ' ', nrc_r(4), ''
       call say(line)
-      write(line,'(A,3(I0,A))') '  loaded   reactions (Arrhenius, falloff-Troe, falloff-Lindemann): ', &
-        nrc_l(1), ' ', nrc_l(2), ' ', nrc_l(3), ''
+      write(line,'(A,4(I0,A))') '  loaded   reactions (Arrhenius, falloff-Troe, falloff-Lindemann, PLOG): ', &
+        nrc_l(1), ' ', nrc_l(2), ' ', nrc_l(3), ' ', nrc_l(4), ''
       call say(line)
       if (.not. have_comp) call say('  (no composition data loaded: slots compared by molecular weight,' // &
         ' tolerance 0.05 kg/kmol, and the loaded name must begin with the slot name)')
@@ -488,17 +488,36 @@ def load_routines(fdir):
             if name: body.append(s)
     return routines, sigs
 
+def _ffloat(s):
+    return float(s.replace('d', 'e').replace('D', 'e'))
+
 def parse_M(expr):
     eff = {}
-    ms = re.fullmatch(r"\s*sum\(coi\((\d+):(\d+)\)\)\s*", expr)
-    if ms: return {i: 1.0 for i in range(int(ms.group(1)), int(ms.group(2)) + 1)}
-    for term in expr.split('+'):
+    s = expr.strip()
+    if re.fullmatch(r"0(?:\.0*)?(?:[eEdD][+-]?\d+)?", s):
+        return eff
+    ms = re.match(r"^(?:([0-9.]+(?:[eEdD][+-]?\d+)?)\s*\*\s*)?sum\(coi\((\d+):(\d+)\)\)\s*", s)
+    if ms:
+        base = _ffloat(ms.group(1)) if ms.group(1) else 1.0
+        for i in range(int(ms.group(2)), int(ms.group(3)) + 1):
+            eff[i] = base
+        s = s[ms.end():].strip()
+        if not s:
+            return eff
+    for sg, term in re.findall(r"([+-]?)\s*((?:[^+-]|(?<=[eEdD])[+-])+)", s):
         term = term.strip()
+        if not term:
+            continue
+        sign = -1.0 if sg == '-' else 1.0
         m = re.fullmatch(r"coi\((\d+)\)(?:\s*\*\s*([0-9.]+(?:[eEdD][+-]?\d+)?))?", term)
         m2 = re.fullmatch(r"([0-9.]+(?:[eEdD][+-]?\d+)?)\s*\*\s*coi\((\d+)\)", term)
-        if m: eff[int(m.group(1))] = float((m.group(2) or '1').replace('d', 'e').replace('D', 'e'))
-        elif m2: eff[int(m2.group(2))] = float(m2.group(1).replace('d', 'e').replace('D', 'e'))
-        else: raise ValueError('unparsed third-body term: %r' % term)
+        if m:
+            idx, val = int(m.group(1)), _ffloat(m.group(2) or '1')
+        elif m2:
+            idx, val = int(m2.group(2)), _ffloat(m2.group(1))
+        else:
+            raise ValueError('unparsed third-body term: %r' % term)
+        eff[idx] = eff.get(idx, 0.0) + sign * val
     return eff
 
 def group_eff(M):
@@ -516,8 +535,8 @@ def parse_generated(body):
         if m: R.setdefault(int(m.group(1)), {})['eq'] = m.group(2).strip(); curM = None; curk = None; continue
         m = re.match(r"M\s*=\s*(.*)", t)
         if m: curM = parse_M(m.group(1)); continue
-        m = re.match(r"k\s*=\s*f_k_(troe|lindemann)\s*\(\s*(\d+)\s*,", t, re.I)
-        if m: curk = ['troe' if m.group(1).lower() == 'troe' else 'lindemann', int(m.group(2))]; continue
+        m = re.match(r"k\s*=\s*f_k_(troe|lindemann|plog)\s*\(\s*(\d+)\s*,", t, re.I)
+        if m: curk = [m.group(1).lower(), int(m.group(2))]; continue
         m = re.match(r"prod([fb])\((\d+)\)\s*=\s*(.*)", t)
         if m:
             side, n, e = m.group(1), int(m.group(2)), m.group(3)
@@ -525,23 +544,39 @@ def parse_generated(body):
             if mk: tab = ['arrhenius', int(mk.group(2))]
             elif re.search(r"\bk\(\s*[12]\s*\)", e): tab = curk
             else: raise ValueError('reaction %d: unknown rate table in %r' % (n, e))
-            fac = Counter(int(x) for x in re.findall(r"coi\((\d+)\)", e))
+            fac = OrderedDict()
+            for mp in re.finditer(r"pow_order\(\s*coi\((\d+)\)\s*,\s*([+-]?[0-9.]+(?:[eEdD][+-]?\d+)?)\s*\)", e):
+                idx = int(mp.group(1))
+                fac[idx] = fac.get(idx, 0) + _ffloat(mp.group(2))
+            e_nopow = re.sub(r"pow_order\(\s*coi\(\d+\)\s*,\s*[^)]+\)", "", e)
+            for x in re.findall(r"coi\((\d+)\)", e_nopow):
+                idx = int(x)
+                fac[idx] = fac.get(idx, 0) + 1
             r = R.setdefault(n, {})
             r[side] = OrderedDict([('tab', tab), ('fac', OrderedDict((str(k), v) for k, v in sorted(fac.items()))),
                                    ('usesM', bool(re.search(r"\*\s*M\b", e))), ('Meff', group_eff(curM) if curM is not None else None)])
             continue
         m = re.match(r"omegadot\((\d+)\)\s*=\s*(.*)", t)
         if m:
-            i = int(m.group(1)); e = m.group(2); row = OrderedDict()
-            for sg, a, b, n in re.findall(r"([+-]?)\(\s*([0-9.]+)\s*-\s*([0-9.]+)\s*\)\s*\*\s*\(\s*prodf\((\d+)\)", e):
-                v = (float(a) - float(b)) * (-1 if sg == '-' else 1); row[str(n)] = row.get(str(n), 0) + v
-            om[str(i)] = OrderedDict((k, v) for k, v in row.items() if abs(v) > 0)
+            i = str(int(m.group(1))); e = m.group(2)
+            if re.fullmatch(r"Wm_tab\(\d+\)\s*\*\s*omegadot\(\d+\)", e):
+                continue
+            row = om.setdefault(i, OrderedDict())
+            if re.match(r"Wm_tab\(\d+\)\s*\*\s*\(", e):
+                row = OrderedDict()
+                for sg, a, b, n in re.findall(r"([+-]?)\(\s*([0-9.]+)\s*-\s*([0-9.]+)\s*\)\s*\*\s*\(\s*prodf\((\d+)\)", e):
+                    v = (float(a) - float(b)) * (-1 if sg == '-' else 1); row[str(n)] = row.get(str(n), 0) + v
+            else:
+                for sg, coeff, n in re.findall(r"([+-])\s*(?:([0-9.]+(?:[eEdD][+-]?\d+)?)\s*\*\s*)?(?:\(\s*)?prodf\((\d+)\)", e):
+                    v = (_ffloat(coeff) if coeff else 1.0) * (-1.0 if sg == '-' else 1.0)
+                    row[str(n)] = row.get(str(n), 0) + v
+            om[i] = OrderedDict((k, v) for k, v in row.items() if abs(v) > 0)
     return R, om
 
 zeroes = OrderedDict()   # case name -> the routine zeroes omegadot (computed by fingerprints())
 reads = OrderedDict()    # case name -> the routine reads the rate tables (computed by fingerprints())
-# a rate table is read through f_kf, f_kb, f_k_troe, f_k_lindemann or directly (the arrays of Lib_Chemistry_data)
-RATE_TABLES = re.compile(r"\bf_k(?:f|b|_troe|_lindemann)\s*\(|\b(?:kf|kb|kinf_troe|k0_troe|kc_troe|fcent|kinf_lind|k0_lind|kc_lind)_tab\b", re.I)
+# a rate table is read through f_kf, f_kb, f_k_troe, f_k_lindemann, f_k_plog or directly (the arrays of Lib_Chemistry_data)
+RATE_TABLES = re.compile(r"\bf_k(?:f|b|_troe|_lindemann|_plog)\s*\(|\b(?:kf|kb|kinf_troe|k0_troe|kc_troe|fcent|kinf_lind|k0_lind|kc_lind|kc_plog)_tab\b|\bplog_rxn\b", re.I)
 
 def fingerprints():
     """{case name: fingerprint} of the generated cases of the JSON files (FLINT's and the families'), computed from
@@ -573,8 +608,9 @@ def fingerprints():
         narr = len(set(r['f']['tab'][1] for r in R.values() if r['f']['tab'][0] == 'arrhenius'))
         ntroe = len(set(tuple(r['f']['tab']) for r in R.values() if r['f']['tab'][0] == 'troe'))
         nlind = len(set(tuple(r['f']['tab']) for r in R.values() if r['f']['tab'][0] == 'lindemann'))
-        if [narr, ntroe, nlind] != [c['nrc']['arrhenius'], c['nrc']['troe'], c['nrc']['lindemann']]:
-            errors.append('case %s: the routine reads %d/%d/%d Arrhenius/Troe/Lindemann tables, the JSON records %s' % (name, narr, ntroe, nlind, dict(c['nrc'])))
+        nplog = len(set(tuple(r['f']['tab']) for r in R.values() if r['f']['tab'][0] == 'plog'))
+        if [narr, ntroe, nlind, nplog] != [c['nrc']['arrhenius'], c['nrc']['troe'], c['nrc']['lindemann'], c['nrc'].get('plog', 0)]:
+            errors.append('case %s: the routine reads %d/%d/%d/%d Arrhenius/Troe/Lindemann/PLOG tables, the JSON records %s' % (name, narr, ntroe, nlind, nplog, dict(c['nrc'])))
         Mtab = []   # distinct third-body efficiency sets of the routine; the reactions refer to them by index
         for n in sorted(R):
             for side in ('f', 'b'):

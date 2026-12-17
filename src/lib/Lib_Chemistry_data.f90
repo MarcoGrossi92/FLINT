@@ -279,4 +279,44 @@ contains
     write(error_unit,'(A)') msg
   end subroutine warn_no_orders_block
 
+  !> c**o for a reaction order or a stoichiometric coefficient o: an integer-valued o goes through ipow
+  !> (bit-identical to the integer powers used before), a non-integer one through the real power of
+  !> max(c, 0) (Cantera also gives 0 at c <= 0 for a non-integer exponent); a negative order
+  !> at zero concentration gives 0, the convention of Cantera (its forward rate of progress is 0
+  !> there, verified with Cantera 3.x) so that the same mechanism gives the same rates.
+  pure function pow_order(c, o) result(y)
+    implicit none
+    real(8), intent(in) :: c, o
+    real(8) :: y
+    if (c <= 0d0 .and. o < 0d0) then
+      y = 0d0
+    else if (o == dble(nint(o))) then
+      y = ipow(c, nint(o))
+    else
+      y = max(c, 0d0)**o
+    endif
+  end function pow_order
+
+  !> x**n for the small integer exponents that reaction orders actually take.
+  pure function ipow(x, n) result(y)
+    implicit none
+    real(8), intent(in) :: x
+    integer, intent(in) :: n
+    real(8) :: y
+
+    select case (n)
+    case (1)
+      y = x
+    case (2)
+      y = x*x
+    case (3)
+      y = x*x*x
+    case (0)
+      y = 1.0d0
+    case default
+      y = x**n
+    end select
+
+  end function ipow
+
 end module FLINT_Lib_Chemistry_data

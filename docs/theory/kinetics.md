@@ -131,6 +131,24 @@ When $T^{**} \to \infty$: $F_{\text{cent},r} = (1-a) \exp(-T/T^{***}) + a \exp(-
 
 **Note:** For simple Lindemann falloff (no Troe correction), set $F_r = 1$.
 
+### Pressure-Dependent Arrhenius (PLOG) Reactions
+
+**PLOG reactions** (`pressure-dependent-Arrhenius`) specify the forward rate coefficient at a discrete, strictly ascending set of reference pressures $p_1 < p_2 < \dots < p_{n_p}$ [Pa], following Cantera 3.x's `PlogRate` convention. When multiple Arrhenius expressions share the same pressure $p_k$ (including negative pre-exponential factors $A$), their values at $(T, p_k)$ are summed into a single $k_k(T)$ (Cantera's validator rejects $k_k \le 0$ at its validation temperatures, while underflowing $k_k = 0$ is floored to $10^{-300}$; FLINT rejects any negative or non-finite tabulated value with `ios = 5`).
+
+Because FLINT chemistry routines receive partial densities $\rho_i$ and temperature $T$, the local pressure is evaluated from the ideal-gas law using `Runiv`:
+
+$$
+p = R_u T \sum_{i=1}^{N_s} c_i
+$$
+
+Between two bracketing levels $p_k \le p \le p_{k+1}$, $\ln k_f$ is interpolated linearly in $\ln p$:
+
+$$
+\ln k_f(T, p) = \ln k_k(T) + \frac{\ln p - \ln p_k}{\ln p_{k+1} - \ln p_k} \left[\ln k_{k+1}(T) - \ln k_k(T)\right]
+$$
+
+Outside $[p_1, p_{n_p}]$ (including single-level tables $n_p = 1$ and vacuum $p \le 0$), the nearest endpoint level ($k_1$ or $k_{n_p}$) is used without extrapolation. To match Cantera 3.x on underflowing rates at low temperatures, tabulated values are stored as $\ln(\max(k_k, 10^{-300}))$ and interpolated linearly in $T$ across the 1 K grid. For reversible reactions, $k_b(T, p) = k_f(T, p) / K_c(T)$; irreversible reactions store $K_c \le 0$ and yield $k_b = 0$.
+
 ---
 
 ## References

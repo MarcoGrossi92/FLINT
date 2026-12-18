@@ -24,6 +24,7 @@ INPUT/
   ├── chemistry-Arrhenius.dat # Chemistry - Reaction rates
   ├── chemistry-Troe.dat      # Chemistry - Fall-off parameters (optional)
   ├── chemistry-Lindemann.dat # Chemistry - Fall-off parameters (optional)
+  ├── chemistry-Plog.dat      # Chemistry - PLOG parameters (optional)
   ├── transport.dat           # Transport properties (optional)
   ├── diffusion.dat           # Binary diffusion coefficients (optional)
   └── thermo.dat              # Thermodynamic properties
@@ -160,6 +161,8 @@ Reaction types:
 - `Arrhenius` – Standard elementary reaction (2-body, 3-body forms handled by coefficients)
 - `three-body-Arrhenius` – Three-body reaction (includes third-body collision partner)
 - `falloff-Troe` – Pressure-dependent reaction with Troe fall-off correction
+- `falloff-Lindemann` – Pressure-dependent reaction with Lindemann fall-off correction
+- `pressure-dependent-Arrhenius` – Logarithmic pressure-interpolated (PLOG) reaction
 
 **Section 3: Reaction Definition (Stoichiometry Matrix)**
 
@@ -320,18 +323,21 @@ Reaction orders
 <ir> <species name> <order>      (n rows: ir = index in the 'Reaction type' list, real order)
 ```
 
-With the block, the `general` procedure raises the concentrations of the Arrhenius-type reactions to
-these orders (the explicit ones where given, the stoichiometric reactant coefficient elsewhere, as in
-Cantera's mass-action law); an integer-valued order uses the integer power, a negative order at zero
-concentration gives a zero rate (Cantera's convention). Without the block the reactant stoichiometric
-coefficients are the exponents, real as in Cantera (`CH4 + 0.5 O2`: `[CH4] [O2]^0.5`); the product
-coefficients are the exponents of the reverse rate in every case (versions before `test-stoich`
-rounded both to the nearest integer in the Arrhenius-type reactions). Orders on
-falloff reactions are not supported (`read_chemistry` returns `ios = 2`); a block whose `<n>` is not a
-non-negative integer, or with fewer than `<n>` rows, is refused the same way. A file without the block
-(written by an older table writer) is read with the reactant coefficients as orders, the exponents of
-`<n>` = 0; when the general procedure is selected, FLINT prints a `[WARNING]` once per load (standard
-output and error unit) asking to regenerate the tables. The compiled routines do not read the block.
+With the block, the `general` procedure raises the concentrations of the Arrhenius-type and PLOG
+(`pressure-dependent-Arrhenius`) reactions to these orders (the explicit ones where given, the
+stoichiometric reactant coefficient elsewhere, as in Cantera's mass-action law; an explicit order of
+`0` overrides the reactant coefficient); an integer-valued order uses the integer power, a negative
+order at zero concentration gives a zero rate (Cantera's convention). Without the block the reactant
+stoichiometric coefficients are the exponents, real as in Cantera (`CH4 + 0.5 O2`: `[CH4] [O2]^0.5`);
+the product coefficients are the exponents of the reverse rate in every case (versions before
+`test-stoich` rounded both to the nearest integer in the Arrhenius-type reactions). Orders on
+falloff reactions (`falloff-Troe`, `falloff-Lindemann`) are not supported (`read_chemistry` returns
+`ios = 2`); a block whose `<n>` is not a non-negative integer, or with fewer than `<n>` rows, is
+refused the same way. A file without the block (written by an older table writer) is read with the
+reactant coefficients as orders, the exponents of `<n>` = 0; when the general procedure is selected,
+FLINT prints a `[WARNING]` once per load (standard output and error unit) asking to regenerate the
+tables. The compiled routines do not read the block (instead `utils/YTF.py` embeds explicit orders
+directly from the YAML mechanism).
 FLINT versions up to 2223136 stop reading `chemistry-info.txt` after the `Reaction definition` rows and
 ignore the block.
 
@@ -357,6 +363,34 @@ This file provides the **pre-computed** Troe parameters to avoid runtime calcula
 - `F_cent` values ≈ 1.0 at low T, < 1.0 at moderate T (indicates correction strength)
 
 **File Size:** ~8 MB (CORIA: 4 fall-off reactions × 15000 points × ~130 bytes/line)
+
+---
+
+### 4b. `chemistry-Plog.dat` – PLOG Rate Tables
+
+**Purpose:** Pre-computed forward rate coefficients $k_f(T, p_k)$ and equilibrium constants $K_c(T)$ for `pressure-dependent-Arrhenius` (PLOG) reactions. Optional — required only when `chemistry-info.txt` lists at least one `pressure-dependent-Arrhenius` reaction.
+
+**Format:** Plain text (`format 1`, following the same convention as `pyrolysis.dat`), allowing each PLOG reaction to have its own number of pressure levels $n_p$. Blank lines and `#` comments are skipped in header sections.
+
+```
+format 1
+reactions <nrc_plog>
+reaction <ir_plog>
+pressures <np>
+<p_1> <p_2> ... <p_np>
+temperatures <T1> <T2>
+data
+<T> <k_c> <k_1> ... <k_np>
+...
+end reaction
+```
+
+- `reactions <nrc_plog>`: must match the number of `pressure-dependent-Arrhenius` reactions in `chemistry-info.txt` (`ios = 4` otherwise).
+- `reaction <ir_plog>`: 1-based index among the PLOG reactions, in the order they appear in `chemistry-info.txt`.
+- `pressures <np>` (`np >= 1`): pressures in **Pa**, finite, positive, and **strictly ascending** (`ios = 5` otherwise). Duplicate-pressure Arrhenius entries in the source YAML (including negative pre-exponential factors $A$) are summed by the table writer into a single $k_k(T)$ column; a negative sum is invalid (`ios = 5` if present in the file).
+- `temperatures <T1> <T2>`: integer 1 K grid shared by all reactions and matching `chemistry-Arrhenius.dat` (or covering `thermo.dat` when `nrc_arrh == 0`); every data row is checked against `T = T1, T1+1, ..., T2` (`ios = 6`).
+- `k_c`: equilibrium constant in concentration units; **`k_c <= 0` marks an irreversible reaction** ($k_b = 0$), matching `chemistry-Troe.dat` and `chemistry-Lindemann.dat`.
+- `k_1 ... k_np`: summed forward rate coefficients in Cantera SI/kmol units. Values must be finite and $\ge 0$ (`ios = 5`). At load time FLINT stores $\ln(\max(k_k, 10^{-300}))$, matching Cantera 3.x's underflow floor.
 
 ---
 
@@ -713,23 +747,23 @@ All the tables of one INPUT folder are written on one temperature grid (1 K rows
 last row). FLINT checks it when the files are loaded:
 
 - in every table (`thermo.dat`, `transport.dat`, `diffusion.dat`, `chemistry-Arrhenius.dat`,
-  `chemistry-Troe.dat`, `chemistry-Lindemann.dat`) every zone must hold the rows T1, T1+1, .., T2 of
-  the first zone (1 K step, no row missing or repeated); the rows are checked one by one in every
-  zone, and a table that breaks it is refused with an `[ERROR]` line naming the zone
-  (`read_idealgas_thermo` returns `ios = 4`, `read_idealgas_transport`/`read_idealgas_diffusion`
-  `ios = 3`, `read_chemistry` `ios = 6`);
+  `chemistry-Troe.dat`, `chemistry-Lindemann.dat`, `chemistry-Plog.dat`) every zone or reaction
+  block must hold the rows T1, T1+1, .., T2 of the first zone/block (1 K step, no row missing or
+  repeated); the rows are checked one by one, and a table that breaks it is refused with an
+  `[ERROR]` line (`read_idealgas_thermo` returns `ios = 4`,
+  `read_idealgas_transport`/`read_idealgas_diffusion` `ios = 3`, `read_chemistry` `ios = 6`);
 - `transport.dat` and `diffusion.dat` must end at the last row of `thermo.dat` and start at or
   below its first row. A table that starts lower is accepted and read at T kelvin (its rows below
   the range of `thermo.dat` are not used); a table that starts higher or ends at another row is
   refused (`read_idealgas_transport`/`read_idealgas_diffusion` return `ios = 3` with an `[ERROR]`
   line on standard output and standard error);
-- `chemistry-Troe.dat` and `chemistry-Lindemann.dat` must have the first and last row of
-  `chemistry-Arrhenius.dat` (`read_chemistry` returns `ios = 6` with an `[ERROR]` line);
-- `chemistry-Arrhenius.dat` must cover the range of `thermo.dat`: its first row at or below the
-  first row of `thermo.dat` and its last row at or above the last one. A wider rate table (e.g. the
-  1..15000 K tables of a database folder with a `thermo.dat` regenerated on a narrower range) is
-  accepted and read at T kelvin; a rate table that starts above or ends below `thermo.dat` is
-  refused (`read_chemistry` returns `ios = 6` with an `[ERROR]` line on standard output and
-  standard error).
+- all present rate tables (`chemistry-Arrhenius.dat`, `chemistry-Troe.dat`,
+  `chemistry-Lindemann.dat`, `chemistry-Plog.dat`) must share the same first and last row
+  (`read_chemistry` returns `ios = 6` with an `[ERROR]` line); when a mechanism has no
+  Arrhenius-type reactions (`nrc_arrh == 0`), `chemistry-Arrhenius.dat` is not required;
+- the rate tables must cover the range of `thermo.dat`: their first row at or below the first row
+  of `thermo.dat` and their last row at or above the last one. A wider rate table is accepted and
+  read at T kelvin; a rate table that starts above or ends below `thermo.dat` is refused
+  (`read_chemistry` returns `ios = 6` with an `[ERROR]` line on standard output and standard error).
 
 Row T of every table is the value at T kelvin whatever the first row of the file.

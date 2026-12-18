@@ -31,7 +31,7 @@ contains
     character(*), intent(in) :: name
     logical, intent(out) :: found, generated
     character(contract_str_len), intent(out) :: routine
-    integer, intent(out) :: ns_r, nrc_r(3)   ! Arrhenius, falloff-Troe, falloff-Lindemann
+    integer, intent(out) :: ns_r, nrc_r(4)   ! Arrhenius, falloff-Troe, falloff-Lindemann, PLOG
     character(contract_str_len), allocatable, intent(out) :: sp_name(:), sp_comp(:)
     real(8), allocatable, intent(out) :: sp_wm(:)   ! molecular weight of each slot [kg/kmol]
 
@@ -39,7 +39,7 @@ contains
     select case (name)
     case ('WD')
       routine = 'WD'; generated = .false.; ns_r = 5
-      nrc_r = [3, 0, 0]
+      nrc_r = [3, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'CH4', &
         'O2', &
@@ -60,7 +60,7 @@ contains
         28.0100d0]
     case ('JLR-Nasuti')
       routine = 'JLR'; generated = .false.; ns_r = 9
-      nrc_r = [7, 0, 0]
+      nrc_r = [7, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'O2', &
         'CH4', &
@@ -93,7 +93,7 @@ contains
         17.0070d0]
     case ('Frassoldati')
       routine = 'Frassoldati'; generated = .false.; ns_r = 9
-      nrc_r = [6, 0, 0]
+      nrc_r = [6, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'O2', &
         'CH4', &
@@ -126,7 +126,7 @@ contains
         17.0070d0]
     case ('Smooke')
       routine = 'smooke'; generated = .true.; ns_r = 16
-      nrc_r = [35, 0, 0]
+      nrc_r = [35, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'CH4', &
         'H2', &
@@ -180,7 +180,7 @@ contains
         28.0140d0]
     case ('CORIA-CNRS')
       routine = 'coria'; generated = .true.; ns_r = 17
-      nrc_r = [40, 4, 0]
+      nrc_r = [40, 4, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'H2', &
         'H', &
@@ -237,7 +237,7 @@ contains
         47.0330d0]
     case ('ZK')
       routine = 'ZK'; generated = .true.; ns_r = 25
-      nrc_r = [45, 6, 0]
+      nrc_r = [45, 6, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'AR', &
         'N2', &
@@ -318,7 +318,7 @@ contains
         47.0330d0]
     case ('CoronettiC4H6')
       routine = 'Coronetti'; generated = .false.; ns_r = 9
-      nrc_r = [6, 0, 0]
+      nrc_r = [6, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'O2', &
         'C4H6', &
@@ -351,7 +351,7 @@ contains
         17.0070d0]
     case ('CKJLR-10sp')
       routine = 'CKJLR10sp'; generated = .false.; ns_r = 10
-      nrc_r = [8, 0, 0]
+      nrc_r = [8, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'O2', &
         'C2H4', &
@@ -387,7 +387,7 @@ contains
         168.3240d0]
     case ('Singh')
       routine = 'singh'; generated = .false.; ns_r = 9
-      nrc_r = [10, 0, 0]
+      nrc_r = [10, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'H', &
         'C2H4', &
@@ -420,7 +420,7 @@ contains
         15.9990d0]
     case ('Singh-WC32')
       routine = 'Singh_WC32'; generated = .false.; ns_r = 10
-      nrc_r = [11, 0, 0]
+      nrc_r = [11, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'H', &
         'C2H4', &
@@ -456,7 +456,7 @@ contains
         450.8800d0]
     case ('Frolov')
       routine = 'Frolov'; generated = .false.; ns_r = 3
-      nrc_r = [1, 0, 0]
+      nrc_r = [1, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'O2', &
         'H2O', &
@@ -471,7 +471,7 @@ contains
         2.0160d0]
     case ('Nassini')
       routine = 'Nassini_4'; generated = .false.; ns_r = 3
-      nrc_r = [2, 0, 0]
+      nrc_r = [2, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'O2', &
         'H2O', &
@@ -486,7 +486,7 @@ contains
         2.0160d0]
     case ('Troyes')
       routine = 'troyes'; generated = .true.; ns_r = 12
-      nrc_r = [17, 0, 0]
+      nrc_r = [17, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'H', &
         'O2', &
@@ -528,7 +528,7 @@ contains
         28.0140d0]
     case ('Ecker')
       routine = 'ecker'; generated = .true.; ns_r = 14
-      nrc_r = [28, 0, 0]
+      nrc_r = [28, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'H2', &
         'O2', &
@@ -576,7 +576,7 @@ contains
         28.0140d0]
     case ('Cross')
       routine = 'cross'; generated = .true.; ns_r = 19
-      nrc_r = [33, 0, 0]
+      nrc_r = [33, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'C2H2', &
         'CH2O', &
@@ -639,7 +639,7 @@ contains
         17.0070d0]
     case ('Pelucchi')
       routine = 'pelucchi'; generated = .true.; ns_r = 25
-      nrc_r = [97, 2, 4]
+      nrc_r = [97, 2, 4, 0]
       sp_name = [character(contract_str_len) :: &
         'HCL', &
         'CL2', &
@@ -720,7 +720,7 @@ contains
         29.0180d0]
     case ('WD-Andersen')
       routine = 'Andersen'; generated = .false.; ns_r = 5
-      nrc_r = [3, 0, 0]
+      nrc_r = [3, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'CH4', &
         'O2', &
@@ -741,7 +741,7 @@ contains
         28.0100d0]
     case ('OSK')
       routine = 'OSK'; generated = .false.; ns_r = 4
-      nrc_r = [1, 0, 0]
+      nrc_r = [1, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'O2', &
         'CH4', &
@@ -759,7 +759,7 @@ contains
         44.0090d0]
     case ('ONERA-7')
       routine = 'ONERA_7'; generated = .true.; ns_r = 7
-      nrc_r = [14, 0, 0]
+      nrc_r = [14, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'O2', &
         'H2O', &
@@ -786,7 +786,7 @@ contains
         28.0140d0]
     case ('Frolov_nopressure')
       routine = 'Frolov_nopressure'; generated = .false.; ns_r = 4
-      nrc_r = [1, 0, 0]
+      nrc_r = [1, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'O2', &
         'H2O', &
@@ -804,7 +804,7 @@ contains
         28.0140d0]
     case ('SanDiego')
       routine = 'sandiego20161214'; generated = .true.; ns_r = 57
-      nrc_r = [245, 23, 0]
+      nrc_r = [245, 23, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'N2', &
         'AR', &
@@ -981,7 +981,7 @@ contains
         104.1050d0]
     case ('FFCMy-12')
       routine = 'FFCMy_12'; generated = .true.; ns_r = 13
-      nrc_r = [34, 3, 1]
+      nrc_r = [34, 3, 1, 0]
       sp_name = [character(contract_str_len) :: &
         'H2', &
         'H', &
@@ -1026,7 +1026,7 @@ contains
         28.0140d0]
     case ('Gerlinger-9')
       routine = 'Gerlinger9'; generated = .true.; ns_r = 9
-      nrc_r = [19, 0, 0]
+      nrc_r = [19, 0, 0, 0]
       sp_name = [character(contract_str_len) :: &
         'N2', &
         'O2', &
@@ -1122,7 +1122,7 @@ contains
   !> chemistry call); without it, an [ERROR] line and ok = .false.
   subroutine check_mechanism_contract(name, ok, loaded)
     use FLINT_Lib_Thermodynamic, only: ns, species_names, species_composition, elements_names, wm_tab
-    use FLINT_Lib_Chemistry_data, only: nrc_arrh, nrc_troe, nrc_lindemann, rxn_type
+    use FLINT_Lib_Chemistry_data, only: nrc_arrh, nrc_troe, nrc_lindemann, nrc_plog, rxn_type
     use iso_fortran_env, only: error_unit
     implicit none
     character(*), intent(in) :: name
@@ -1134,7 +1134,7 @@ contains
     character(contract_str_len), allocatable :: sp_name(:), sp_comp(:), ld_comp(:)
     real(8), allocatable :: sp_wm(:)
     real(8), parameter :: wm_tol = 0.05d0   ! kg/kmol
-    integer :: ns_r, nrc_r(3), i, nbad, nrc_l(3)
+    integer :: ns_r, nrc_r(4), i, nbad, nrc_l(4)
 
     ok = .true.
     if (present(loaded)) loaded = .true.
@@ -1181,7 +1181,7 @@ contains
       name_ok = (.not. need_name) .or. (trim(species_names(i)) == trim(sp_name(i)))
       if (.not. (comp_ok .and. name_ok)) nbad = nbad + 1
     enddo
-    nrc_l = [nrc_arrh, nrc_troe, nrc_lindemann]
+    nrc_l = [nrc_arrh, nrc_troe, nrc_lindemann, nrc_plog]
     if (any(nrc_l /= nrc_r)) nbad = nbad + 1
     if (nbad > 0) then
       ! the refusal and its two lists go to standard output AND to the error unit: a solver
@@ -1200,11 +1200,11 @@ contains
         write(line,'(A,I0,A)') '    ', i, ' '//trim(species_names(i))//' ['//trim(ld_comp(i))//']'
         call say(line)
       enddo
-      write(line,'(A,3(I0,A))') '  expected reactions (Arrhenius, falloff-Troe, falloff-Lindemann): ', &
-        nrc_r(1), ' ', nrc_r(2), ' ', nrc_r(3), ''
+      write(line,'(A,4(I0,A))') '  expected reactions (Arrhenius, falloff-Troe, falloff-Lindemann, PLOG): ', &
+        nrc_r(1), ' ', nrc_r(2), ' ', nrc_r(3), ' ', nrc_r(4), ''
       call say(line)
-      write(line,'(A,3(I0,A))') '  loaded   reactions (Arrhenius, falloff-Troe, falloff-Lindemann): ', &
-        nrc_l(1), ' ', nrc_l(2), ' ', nrc_l(3), ''
+      write(line,'(A,4(I0,A))') '  loaded   reactions (Arrhenius, falloff-Troe, falloff-Lindemann, PLOG): ', &
+        nrc_l(1), ' ', nrc_l(2), ' ', nrc_l(3), ' ', nrc_l(4), ''
       call say(line)
       if (.not. have_comp) call say('  (no composition data loaded: slots compared by molecular weight,' // &
         ' tolerance 0.05 kg/kmol, and the loaded name must begin with the slot name)')

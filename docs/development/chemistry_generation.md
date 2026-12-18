@@ -45,16 +45,23 @@ The resulting subroutine:
 
 ## Supported Reaction Types
 
-The following Cantera reaction types are supported:
+The following Cantera reaction types are supported (any other type raises an error):
 
 * `Arrhenius`
 * `three-body-Arrhenius`
 * `falloff-Lindemann`
 * `falloff-Troe`
+* `pressure-dependent-Arrhenius` (PLOG)
 
-* Reactions are treated as reversible by default
-* To enforce irreversibility, the backward rate must be zero in the mechanism data
-* Species efficiencies default to unity if not explicitly specified
+Additional features:
+
+* **Irreversibility** is read from `reaction.reversible` in the YAML: irreversible reactions emit no reverse rate term (`prodb`) and do not read backward rate tables.
+* **Explicit forward reaction orders** (`reaction.orders`) are embedded directly via `FLINT_Lib_Chemistry_data::pow_order`, including negative orders (zero concentration yields zero rate, matching Cantera 3.x), non-reactant species, and explicit `0` orders overriding reactant stoichiometry. Orders on `falloff-Troe` and `falloff-Lindemann` reactions are rejected, matching `read_chemistry`.
+* **Fractional stoichiometric coefficients** (e.g. `0.5`, `1.5`, `0.001`) are preserved in exact double precision (`real(8)`) for both concentration exponents and net stoichiometric sums.
+* **Third-body efficiencies** honor `third_body.default_efficiency` (including specific colliders with `default_efficiency = 0`) across `three-body-Arrhenius`, `falloff-Troe`, and `falloff-Lindemann`, using a compact `sum(coi(1:ns_r))` plus delta-term form.
+* **PLOG reactions** compute the ideal-gas mixture pressure $p = R_u T \sum_{i=1}^{N_s} c_i$ once per call (clamping to the lowest pressure level when $p \le 0$) and call `f_k_plog`.
+* **Duplicate reactions** each retain their own reaction index, table index, and contribution to `omegadot`.
+* **Large mechanisms**: species source accumulations `omegadot(i)` are emitted in chunks of 6 terms per statement to avoid Fortran continuation-line limits.
 
 ---
 
@@ -62,21 +69,15 @@ The following Cantera reaction types are supported:
 
 **Input**
 
-* YAML mechanism file:
-  ```
-  <mech>.yaml
-  ```
-* Command-line argument:
-  ```
-  python YTF.py <mech>
+* YAML mechanism file (`<mech>.yaml` or an explicit path):
+  ```bash
+  python3 utils/YTF.py <mech>
+  python3 utils/YTF.py path/to/mech.yaml -o path/to/out.f90 --name my_mech
   ```
 
 **Output**
 
-* Fortran source file:
-  ```
-  <mech>.f90
-  ```
+* Fortran source file (`<mech>.f90` by default, or the `-o` / `--output` path).
 
 ---
 
@@ -94,16 +95,15 @@ The generated code depends on the following FLINT modules:
 
 * `FLINT_Lib_Thermodynamic`
 * `FLINT_Lib_Chemistry_data`
-* `FLINT_Lib_Chemistry_falloff`
+* `FLINT_Lib_Chemistry_falloff` (when the mechanism contains falloff or PLOG reactions)
 
 ---
 
 ## Limitations and Caveats
 
-* No custom reaction ordering is implemented
 * The script assumes:
 
-  * Consistent species ordering between FLINT and Cantera
+  * Consistent species ordering between FLINT and Cantera (trailing inert species in FLINT remain zeroed)
   * Ideal-gas thermodynamics
 * The script has been lightly tested only on mechanisms already included in FLINT
 * Error handling is minimal

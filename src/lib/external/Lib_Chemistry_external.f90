@@ -44,7 +44,7 @@ contains
     character(*), intent(in) :: name
     logical, intent(out) :: found, generated
     character(str_len), intent(out) :: routine
-    integer, intent(out) :: ns_r, nrc_r(3)   ! Arrhenius, falloff-Troe, falloff-Lindemann
+    integer, intent(out) :: ns_r, nrc_r(4)   ! Arrhenius, falloff-Troe, falloff-Lindemann, PLOG
     character(str_len), allocatable, intent(out) :: sp_name(:), sp_comp(:)
     real(8), allocatable, intent(out) :: sp_wm(:)   ! molecular weight of each slot [kg/kmol]
 

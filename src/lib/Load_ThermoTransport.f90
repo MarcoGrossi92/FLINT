@@ -659,18 +659,31 @@ contains
   !> under other temperatures. Returns the first zone that breaks the grid (0: none).
   function grid_1K_zone(orion, nz, T1, T2) result(iz)
     use Lib_ORION_data
+    use FLINT_Lib_Chemistry_data, only: nan_bits
     type(ORION_data), intent(in) :: orion
     integer, intent(in)  :: nz
     integer, intent(out) :: T1, T2
     integer :: iz, r, l2, l3
+    real(8) :: T
+    ! Row temperatures must be the integers T1, T1+1, ..., T2 within 1e-8 K: nint() alone would take a
+    ! row labelled 1000.4 K as the 1000 K row. The non-finite check comes first (nint of a NaN or of an
+    ! infinity is undefined, and traps under -ffpe-trap=invalid)
+    T1 = 0; T2 = -1
+    iz = 1
     l2 = lbound(orion%block(1)%mesh, dim=2); l3 = lbound(orion%block(1)%mesh, dim=3)
-    T1 = nint(orion%block(1)%mesh(1,l2,l3,l3))
+    T = orion%block(1)%mesh(1,l2,l3,l3)
+    if (nan_bits(T)) return
+    if (abs(T) > dble(huge(T1))) return
+    T1 = nint(T)
+    if (abs(T - dble(T1)) > 1d-8) return
     T2 = T1 + ubound(orion%block(1)%mesh, dim=2) - l2
     do iz = 1, min(nz, size(orion%block))
       l2 = lbound(orion%block(iz)%mesh, dim=2); l3 = lbound(orion%block(iz)%mesh, dim=3)
       if (ubound(orion%block(iz)%mesh, dim=2) - l2 /= T2 - T1) return
       do r = l2, ubound(orion%block(iz)%mesh, dim=2)
-        if (nint(orion%block(iz)%mesh(1,r,l3,l3)) /= T1 + r - l2) return
+        T = orion%block(iz)%mesh(1,r,l3,l3)
+        if (nan_bits(T)) return
+        if (abs(T - dble(T1 + r - l2)) > 1d-8) return
       enddo
     enddo
     iz = 0

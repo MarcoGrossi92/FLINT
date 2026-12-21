@@ -98,6 +98,7 @@ target_sources(test-ytf PRIVATE
   "${FLINT_TEST_DIR}/chemistry/ytf/ytf_mix.f90"
   "${FLINT_TEST_DIR}/chemistry/ytf/coria_ytf.f90")
 flint_add_test(chemistry   ytf          quick test-ytf)
+flint_add_test(chemistry   general-sparse quick test-general-sparse)
 flint_add_test(chemistry   orders       quick test-orders)
 flint_add_test(chemistry   orders-warn  quick test-orders-warn)
 flint_add_test(chemistry   stoich       quick test-stoich)

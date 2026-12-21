@@ -63,6 +63,30 @@ module FLINT_Lib_Chemistry_data
   real(8), dimension(:,:), allocatable :: ord_plog_tab
   real(8), dimension(:,:), allocatable :: ni1_plog_tab
   real(8), dimension(:,:), allocatable :: ni2_plog_tab
+  !> Compressed-row sparse reaction tables built by read_chemistry for the general
+  !> procedure (one instance per reaction class: Arrhenius, Troe, Lindemann, PLOG).
+  !> For reaction ir = 1..nr:
+  !>   fwd_ptr(ir):fwd_ptr(ir+1)-1 -> nonzero forward orders (fwd_sp, fwd_ord, fwd_kind)
+  !>   rev_ptr(ir):rev_ptr(ir+1)-1 -> nonzero reverse stoich (rev_sp, rev_ord, rev_kind)
+  !>   net_ptr(ir):net_ptr(ir+1)-1 -> nonzero net stoich nu_p - nu_r (net_sp, net_dnu)
+  !>   has_tb(ir)                  -> .true. when the reaction has a third body
+  !>   tb_base(ir)                 -> baseline efficiency (1.0 or 0.0) multiplying sum(coi)
+  !>   tb_ptr(ir):tb_ptr(ir+1)-1   -> species with eff /= tb_base (tb_sp, tb_delta = eff - tb_base)
+  !> fwd_kind / rev_kind: 1, 2, 3 for exact integer exponents 1..3; 0 -> pow_order fallback.
+  type :: rxn_sparse_t
+    integer                              :: nr = 0
+    integer, dimension(:), allocatable   :: fwd_ptr, fwd_sp, fwd_kind
+    real(8), dimension(:), allocatable   :: fwd_ord
+    integer, dimension(:), allocatable   :: rev_ptr, rev_sp, rev_kind
+    real(8), dimension(:), allocatable   :: rev_ord
+    integer, dimension(:), allocatable   :: net_ptr, net_sp
+    real(8), dimension(:), allocatable   :: net_dnu
+    logical, dimension(:), allocatable   :: has_tb
+    real(8), dimension(:), allocatable   :: tb_base
+    integer, dimension(:), allocatable   :: tb_ptr, tb_sp
+    real(8), dimension(:), allocatable   :: tb_delta
+  end type rxn_sparse_t
+  type(rxn_sparse_t) :: sp_arrh, sp_troe, sp_lind, sp_plog
 
 contains
 
@@ -264,7 +288,176 @@ contains
     if (allocated(ord_plog_tab)) deallocate(ord_plog_tab)
     if (allocated(ni1_plog_tab)) deallocate(ni1_plog_tab)
     if (allocated(ni2_plog_tab)) deallocate(ni2_plog_tab)
+    call free_rxn_sparse(sp_arrh)
+    call free_rxn_sparse(sp_troe)
+    call free_rxn_sparse(sp_lind)
+    call free_rxn_sparse(sp_plog)
   end subroutine free_chemistry_data
+
+  !> Release all arrays owned by a sparse reaction-list structure.
+  subroutine free_rxn_sparse(sp)
+    implicit none
+    type(rxn_sparse_t), intent(inout) :: sp
+    sp%nr = 0
+    if (allocated(sp%fwd_ptr))  deallocate(sp%fwd_ptr)
+    if (allocated(sp%fwd_sp))   deallocate(sp%fwd_sp)
+    if (allocated(sp%fwd_kind)) deallocate(sp%fwd_kind)
+    if (allocated(sp%fwd_ord))  deallocate(sp%fwd_ord)
+    if (allocated(sp%rev_ptr))  deallocate(sp%rev_ptr)
+    if (allocated(sp%rev_sp))   deallocate(sp%rev_sp)
+    if (allocated(sp%rev_kind)) deallocate(sp%rev_kind)
+    if (allocated(sp%rev_ord))  deallocate(sp%rev_ord)
+    if (allocated(sp%net_ptr))  deallocate(sp%net_ptr)
+    if (allocated(sp%net_sp))   deallocate(sp%net_sp)
+    if (allocated(sp%net_dnu))  deallocate(sp%net_dnu)
+    if (allocated(sp%has_tb))   deallocate(sp%has_tb)
+    if (allocated(sp%tb_base))  deallocate(sp%tb_base)
+    if (allocated(sp%tb_ptr))   deallocate(sp%tb_ptr)
+    if (allocated(sp%tb_sp))    deallocate(sp%tb_sp)
+    if (allocated(sp%tb_delta)) deallocate(sp%tb_delta)
+  end subroutine free_rxn_sparse
+
+  !> Build compressed-row sparse species lists from the dense reaction tables of one
+  !> reaction class (Arrhenius, Troe, Lindemann, or PLOG) for use in `general`.
+  !> For third-body reactions, stores baseline efficiency `tb_base` (1.0 for standard
+  !> third-body reactions, 0.0 when more species have zero efficiency, e.g. specific
+  !> colliders) plus only the species whose efficiency differs from `tb_base`.
+  subroutine build_rxn_sparse(sp, ns, nr, ni1_tab, ni2_tab, ord_tab, epsch_tab)
+    implicit none
+    type(rxn_sparse_t), intent(inout) :: sp
+    integer, intent(in)               :: ns, nr
+    real(8), intent(in)               :: ni1_tab(ns+1, nr)
+    real(8), intent(in)               :: ni2_tab(ns+1, nr)
+    real(8), intent(in), optional     :: ord_tab(ns, nr)
+    real(8), intent(in), optional     :: epsch_tab(ns+1, nr)
+    integer :: ir, is, nfwd, nrev, nnet, ntb, n_one, n_zero
+    integer :: kf, kr, kn, kt
+    real(8) :: o, dnu, base, delta
+    logical :: use_ord
+
+    call free_rxn_sparse(sp)
+    if (nr <= 0) return
+
+    use_ord = present(ord_tab)
+    sp%nr = nr
+    allocate(sp%fwd_ptr(nr + 1), sp%rev_ptr(nr + 1), sp%net_ptr(nr + 1))
+    if (present(epsch_tab)) then
+      allocate(sp%has_tb(nr), sp%tb_base(nr), sp%tb_ptr(nr + 1))
+    endif
+
+    ! Pass 1: count nonzeros and pick third-body baseline efficiency per reaction
+    nfwd = 0; nrev = 0; nnet = 0; ntb = 0
+    do ir = 1, nr
+      sp%fwd_ptr(ir) = nfwd + 1
+      sp%rev_ptr(ir) = nrev + 1
+      sp%net_ptr(ir) = nnet + 1
+      do is = 1, ns
+        if (use_ord) then
+          o = ord_tab(is, ir)
+        else
+          o = ni1_tab(is, ir)
+        endif
+        if (abs(o) > 0d0) nfwd = nfwd + 1
+        if (abs(ni2_tab(is, ir)) > 0d0) nrev = nrev + 1
+        dnu = ni2_tab(is, ir) - ni1_tab(is, ir)
+        if (abs(dnu) > 0d0) nnet = nnet + 1
+      enddo
+      if (present(epsch_tab)) then
+        sp%tb_ptr(ir) = ntb + 1
+        sp%has_tb(ir) = (ni1_tab(ns + 1, ir) > 0d0)
+        if (sp%has_tb(ir)) then
+          n_one = 0; n_zero = 0
+          do is = 1, ns
+            if (abs(epsch_tab(is, ir) - 1d0) <= 0d0) then
+              n_one = n_one + 1
+            else if (abs(epsch_tab(is, ir)) <= 0d0) then
+              n_zero = n_zero + 1
+            endif
+          enddo
+          if (n_zero > n_one) then
+            base = 0d0
+          else
+            base = 1d0
+          endif
+          sp%tb_base(ir) = base
+          do is = 1, ns
+            if (abs(epsch_tab(is, ir) - base) > 0d0) ntb = ntb + 1
+          enddo
+        else
+          sp%tb_base(ir) = 0d0
+        endif
+      endif
+    enddo
+    sp%fwd_ptr(nr + 1) = nfwd + 1
+    sp%rev_ptr(nr + 1) = nrev + 1
+    sp%net_ptr(nr + 1) = nnet + 1
+    if (present(epsch_tab)) sp%tb_ptr(nr + 1) = ntb + 1
+
+    allocate(sp%fwd_sp(nfwd), sp%fwd_kind(nfwd), sp%fwd_ord(nfwd))
+    allocate(sp%rev_sp(nrev), sp%rev_kind(nrev), sp%rev_ord(nrev))
+    allocate(sp%net_sp(nnet), sp%net_dnu(nnet))
+    if (present(epsch_tab)) allocate(sp%tb_sp(ntb), sp%tb_delta(ntb))
+
+    ! Pass 2: populate sparse index and coefficient arrays
+    kf = 0; kr = 0; kn = 0; kt = 0
+    do ir = 1, nr
+      do is = 1, ns
+        if (use_ord) then
+          o = ord_tab(is, ir)
+        else
+          o = ni1_tab(is, ir)
+        endif
+        if (abs(o) > 0d0) then
+          kf = kf + 1
+          sp%fwd_sp(kf)   = is
+          sp%fwd_ord(kf)  = o
+          sp%fwd_kind(kf) = order_kind(o)
+        endif
+        o = ni2_tab(is, ir)
+        if (abs(o) > 0d0) then
+          kr = kr + 1
+          sp%rev_sp(kr)   = is
+          sp%rev_ord(kr)  = o
+          sp%rev_kind(kr) = order_kind(o)
+        endif
+        dnu = ni2_tab(is, ir) - ni1_tab(is, ir)
+        if (abs(dnu) > 0d0) then
+          kn = kn + 1
+          sp%net_sp(kn)  = is
+          sp%net_dnu(kn) = dnu
+        endif
+      enddo
+      if (present(epsch_tab)) then
+        if (sp%has_tb(ir)) then
+          base = sp%tb_base(ir)
+          do is = 1, ns
+            delta = epsch_tab(is, ir) - base
+            if (abs(delta) > 0d0) then
+              kt = kt + 1
+              sp%tb_sp(kt)    = is
+              sp%tb_delta(kt) = delta
+            endif
+          enddo
+        endif
+      endif
+    enddo
+
+  contains
+
+    pure integer function order_kind(exp_val)
+      real(8), intent(in) :: exp_val
+      if (abs(exp_val - 1d0) <= 0d0) then
+        order_kind = 1
+      else if (abs(exp_val - 2d0) <= 0d0) then
+        order_kind = 2
+      else if (abs(exp_val - 3d0) <= 0d0) then
+        order_kind = 3
+      else
+        order_kind = 0
+      endif
+    end function order_kind
+
+  end subroutine build_rxn_sparse
 
   !> WARNING (once) of the general procedure for a chemistry-info.txt without the 'Reaction orders' block
   subroutine warn_no_orders_block()

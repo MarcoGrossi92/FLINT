@@ -205,6 +205,32 @@ contains
     close(unitfile)
     if (.not. have_orders .and. general_selected) call warn_no_orders_block()
 
+    ! Build compressed-row sparse species lists for the general procedure
+    if (nrc_arrh > 0) then
+      call build_rxn_sparse(sp_arrh, ns, nrc_arrh, ni1_arrh_tab, ni2_arrh_tab, &
+        ord_tab=ord_arrh_tab, epsch_tab=epsch_arrh_tab)
+    else
+      call free_rxn_sparse(sp_arrh)
+    endif
+    if (nrc_troe > 0) then
+      call build_rxn_sparse(sp_troe, ns, nrc_troe, ni1_troe_tab, ni2_troe_tab, &
+        epsch_tab=epsch_troe_tab)
+    else
+      call free_rxn_sparse(sp_troe)
+    endif
+    if (nrc_lindemann > 0) then
+      call build_rxn_sparse(sp_lind, ns, nrc_lindemann, ni1_lind_tab, ni2_lind_tab, &
+        epsch_tab=epsch_lind_tab)
+    else
+      call free_rxn_sparse(sp_lind)
+    endif
+    if (nrc_plog > 0) then
+      call build_rxn_sparse(sp_plog, ns, nrc_plog, ni1_plog_tab, ni2_plog_tab, &
+        ord_tab=ord_plog_tab)
+    else
+      call free_rxn_sparse(sp_plog)
+    endif
+
     !! Rate Arrhenius
     if (nrc_arrh > 0) then
       if (present(folder)) then

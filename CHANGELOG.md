@@ -65,6 +65,13 @@ a major, a minor and a patch release of FLINT may change.
   safety, `f_F` now uses Cantera's `log10(max(Pr, 1e-300))` floor (continuous across `Pr = 0`),
   `general` evaluates Troe/Lindemann concentration products via `pow_order`, and `Frolov` guards
   `p <= 0`. Test `chemistry/rhs-clip` (quick).
+- `general` (`FLINT_Lib_Chemistry_wdot`) now evaluates Arrhenius, Troe, Lindemann, and PLOG
+  reactions over compressed-row sparse species lists (`rxn_sparse_t`, built in `read_chemistry`
+  and released in `free_chemistry_data`) instead of scanning all `ns` species three times per
+  reaction, computing third-body concentrations from the total molar concentration plus sparse
+  non-baseline efficiency deltas (as in Cantera), skipping reverse products on irreversible steps,
+  and scaling by molecular weights once at the end. Results agree with the previous dense loop to
+  round-off (`<= 1e-15` relative difference). Test `chemistry/general-sparse` (quick).
 
 ## [2.1.1] - 2026-12-10
 

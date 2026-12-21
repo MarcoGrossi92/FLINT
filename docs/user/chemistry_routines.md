@@ -109,7 +109,13 @@ The fingerprint is `{"M": [...], "reactions": {...}, "omegadot": {...}}`:
 A mechanism name that is not hooked in `Assign_Mechanism` selects the data-driven `general`
 procedure: FLINT prints `[WARNING] Explicit procedure for <name> not found, defaulting to the
 general procedure` on standard output **and** on the error unit (standard error), so that a
-solver log that captures only one of the two channels still records the fallback. Note that
+solver log that captures only one of the two channels still records the fallback. At load time,
+`read_chemistry` builds compressed-row sparse species lists (`sp_arrh`, `sp_troe`, `sp_lind`,
+`sp_plog` in `FLINT_Lib_Chemistry_data`, released by `free_chemistry_data`) containing only the
+species with non-zero forward orders, reverse stoichiometry, net stoichiometry, or non-baseline
+third-body efficiencies (evaluating third-body concentration as `tb_base * sum(coi)` plus sparse
+efficiency corrections, matching Cantera) so `general` scales with the number of active species per
+reaction rather than `ns`. Note that
 `general` applies the mass-action law with the real stoichiometric coefficients, as Cantera does
 (`H2 + 0.5 O2 <=> H2O`: forward `[H2] [O2]^0.5`; fractional products enter the reverse rate the same
 way); explicit yaml `orders:` reach it only through the `Reaction orders` block that ends

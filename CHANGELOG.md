@@ -9,6 +9,44 @@ a major, a minor and a patch release of FLINT may change.
 
 ## [Unreleased]
 
+### Added
+
+- Support for `pressure-dependent-Arrhenius` (PLOG) reactions in the chemistry loader, `f_k_plog`
+  (`FLINT_Lib_Chemistry_falloff`), and the `general` procedure: plain-text `chemistry-Plog.dat`
+  (`format 1`, matching `pyrolysis.dat`, allowing a variable number of pressure levels per reaction,
+  multi-line pressure lists, and blank lines/`#` comments in both headers and `data`), strict 1 K
+  grid (`|T_row - T| <= 1e-8` K), exact per-line column-count, and value checks (`ios = 3..6`),
+  Cantera 3.x logarithmic interpolation in `ln p` using ideal-gas pressure `p = Runiv * T * sum(coi)`,
+  endpoint clamping (including `np = 1` and `p <= 0`), `1e-300` underflow floor, and `kc <= 0` for
+  irreversible reactions. Mechanisms with no Arrhenius-type reactions (`nrc_arrh == 0`) no longer
+  require `chemistry-Arrhenius.dat`. Test `chemistry/plog` (quick) with generator
+  `test/chemistry/plog/make_plog.py`.
+- Explicit forward reaction orders (`Reaction orders` block of `chemistry-info.txt`) are now
+  accepted on PLOG reactions in `read_chemistry` and evaluated in `general` via `pow_order`
+  (including negative orders yielding zero rate at zero concentration, non-reactant orders, and
+  explicit zero orders overriding reactant stoichiometry). Falloff reactions (`falloff-Troe`,
+  `falloff-Lindemann`) continue to be refused (`ios = 2`).
+- `pow_order` and `ipow` moved to `FLINT_Lib_Chemistry_data` (re-exported by
+  `FLINT_Lib_Chemistry_wdot`) so compiled mechanism routines can call `pow_order` without circular
+  dependencies.
+- Test `chemistry/ytf` (quick) verifying `utils/YTF.py`-generated subroutines against both
+  `general` and Cantera 3.x (`test/chemistry/ytf/make_ytf.py`).
+
+### Changed
+
+- `utils/YTF.py`: added PLOG (`f_k_plog`), explicit forward reaction orders (including negative,
+  zero-override, and non-reactant orders), exact double-precision fractional stoichiometric
+  coefficients (replacing `int()` truncation), irreversibility read from `reaction.reversible`,
+  `third_body.default_efficiency` support for Troe and Lindemann falloff reactions with compact `M`
+  expressions, chunked `omegadot` accumulation for large mechanisms, error on unsupported reaction
+  types, and optional `-o`/`--output` and `--name` CLI flags.
+- `utils/mechanism_contract.py` (and regenerated `Lib_Chemistry_contract.f90` /
+  `Lib_Chemistry_external.f90`): extended reaction-count checks to include PLOG (`nrc_plog`,
+  defaulting to `0` in existing JSON records) and updated the fingerprint parser for `f_k_plog`,
+  `pow_order`, compact `M`, irreversible reactions, and chunked `omegadot`.
+- `read_chemistry` parses `N.ro reactions` after `=` instead of a fixed `I4` field (removing the
+  9999-reaction limit).
+
 ## [2.1.1] - 2026-12-10
 
 ### Fixed

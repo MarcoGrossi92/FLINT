@@ -1,270 +1,291 @@
-# script that writes co_chemsource subroutine from yaml file
-# no custom orders are implemented
-# by default considers reactions as reversible, is forward you need backward rate to be 0
-# created with no love and absolutely no testing
-# use at your own peril
-# m.fabiani, 05/05/2025 ei fu siccome immobile
+#!/usr/bin/env python3
+"""Generate a compiled FLINT chemistry subroutine from a Cantera YAML mechanism.
 
-# adapt to work into FLINT workspace
-# add CLI argument for mechanism name
-# refactor to properly manage Lindemann and Troe falloff reactions
-# tested on the already present mechanisms
-# m.grossi, summer 2025
+Supports:
+  - Arrhenius and three-body-Arrhenius
+  - falloff-Troe and falloff-Lindemann (honoring third_body.default_efficiency)
+  - pressure-dependent-Arrhenius (PLOG) via f_k_plog and ideal-gas pressure
+  - Explicit forward reaction orders (including negative, zero-override, and
+    non-reactant orders) via FLINT_Lib_Chemistry_data::pow_order (Cantera 3.x
+    convention: zero concentration with negative order gives zero rate)
+  - Exact double-precision fractional stoichiometric coefficients
+  - Irreversibility read from reaction.reversible (no reverse term emitted)
+  - Duplicate reactions (each reaction keeps its own index and contribution)
 
-import cantera as ct
+Usage:
+  python3 utils/YTF.py <mech>                        # reads <mech>.yaml, writes <mech>.f90
+  python3 utils/YTF.py path/to/mech.yaml -o out.f90 --name my_mech
+"""
+# Original prototype: m.fabiani, 05/05/2025
+# FLINT workspace adaptation (Lindemann/Troe, CLI): m.grossi, summer 2025
+
+import argparse
+import os
+import re
 import sys
+import cantera as ct
 
-def find_indices(lst, condition):
-   return [i for i, elem in enumerate(lst) if condition(elem)]
+CHUNK_SIZE = 6  # reaction terms per omegadot accumulation statement
 
-def stoich_to_mult(var: str, n: int) -> str:
-    """Convert exponentiation to repeated multiplication or return '1.0' if zero power."""
-    if n <= 0:
-        return '1.0'
-    elif n == 1:
-        return var
-    else:
-        return '*'.join([var] * int(n))
-    
-def format_eff(val: float) -> str:
-    """Simplify coefficient formatting."""
-    if abs(val - 1.0) < 1e-8:
-        return ''  # omit '*1.0'
-    else:
-        return f'*{val:.8g}'  # truncate trailing zeros
-    
-# Main script
 
-print()
-print( 'FLINT-Kinetix ' )
-print( 'created with no love and partial testing')
-print()
+def freal(val: float) -> str:
+    """Format a Python float as a full-precision Fortran real(8) literal."""
+    s = f'{float(val):.17g}'
+    if 'e' in s or 'E' in s:
+        return s.replace('E', 'd').replace('e', 'd')
+    if '.' not in s:
+        s += '.0'
+    return s + 'd0'
 
-# Input file definition
-if len(sys.argv) < 2:
-  print("Usage: python YTF.py <mech>")
-  sys.exit(1)
 
-mech = sys.argv[1]
+def order_factor(var: str, exp: float):
+    """Return a Fortran expression for var**exp, or None when exp == 0."""
+    if exp == 0.0:
+        return None
+    n = round(exp)
+    if exp > 0.0 and abs(exp - n) == 0.0 and 1 <= n <= 3:
+        if n == 1:
+            return var
+        return '*'.join([var] * n)
+    return f'pow_order({var},{freal(exp)})'
 
-infilename = mech+".yaml"
-outfilename = mech+".f90"
-mechname = mech
 
-all_species = ct.Species.list_from_file(infilename)
-gas = ct.Solution(infilename)
-ref_phase = ct.Solution(thermo='ideal-gas', kinetics='gas', species=all_species)
-all_reactions = ct.Reaction.list_from_file(infilename, ref_phase)
-species = gas.species_names
-nr = len(all_reactions)
-
-# Start writing the Fortran file
-
-f = open(outfilename, "w")
-f.write("module "+mechname+"_mod\n")
-f.write("implicit none\n")
-f.write("contains\n")
-f.write("subroutine "+mechname+"(roi,temp,omegadot)\n")
-f.write("use FLINT_Lib_Thermodynamic\n")
-f.write("use FLINT_Lib_Chemistry_data\n")
-f.write("use FLINT_Lib_Chemistry_falloff\n")
-f.write("implicit none\n")
-f.write("real(8), intent(inout)  :: roi(ns)\n")
-f.write("real(8), intent(in)  :: temp\n")
-f.write("real(8), intent(out) :: omegadot(ns) \n")
-f.write('\n')
-f.write('real(8) :: coi(ns), Tdiff \n')
-f.write('real(8) :: M !< Third body\n')
-f.write('integer :: is, T_i, Tint(2)\n')
-f.write('real(8) :: prodf(1:'+str(nr)+'), prodb(1:'+str(nr)+')\n')
-f.write('real(8) :: k(2) !< Falloff rate coefficients\n')
-f.write('\n')
-f.write('\n')
-# Define the whole INTENT(OUT) block first: species after the routine's own slots
-# (accepted by the mechanism contract) get a zero source instead of an undefined one
-f.write("! Define the whole INTENT(OUT) block first: an INTENT(OUT) dummy is undefined on\n")
-f.write("! entry, so species after this routine's own slots (allowed by the mechanism\n")
-f.write("! contract: they are inert) would otherwise receive whatever the caller passed.\n")
-f.write('omegadot = 0d0\n')
-f.write('\n')
-
-# Writing preliminary ops
-f.write('do is = 1, ns \n')
-f.write(' coi(is)=roi(is)/Wm_tab(is) ! kmol/m^3\n')
-f.write('enddo \n')
-    
-f.write('T_i = int(temp) \n')
-f.write('Tdiff  = temp-T_i \n')
-f.write('Tint(1) = T_i \n')
-f.write('Tint(2) = T_i + 1 \n')
-
-# Writing of prodf and prodb
-ir=0; ir_arrhenius=0; ir_troe=0; ir_lindemann=0
-for R in all_reactions:
-  f.write('! reac n. '+str(ir+1)+': '+ str(R.equation)+'\n')
-    
-  # Standard and three-body Arrhenius
-  if (R.reaction_type=='three-body-Arrhenius' or R.reaction_type=='Arrhenius'):
-    ir_arrhenius += 1
-    string_reac='prodf('+str(ir+1)+')=f_kf('+str(ir_arrhenius)+',Tint,Tdiff)'
-    string_prod='prodb('+str(ir+1)+')=f_kb('+str(ir_arrhenius)+',Tint,Tdiff)'
-
-    for react in R.reactants:
-        ireact = find_indices(species, lambda e: e == react)[0]
-        ni = gas.reactant_stoich_coeff(react, ir)
-
-        if ni > 0:
-            var = f'coi({ireact+1})'
-            mult_expr = stoich_to_mult(var, ni)
-            if mult_expr != '1.0':
-                string_reac += f'*({mult_expr})'
-
-    for prod in R.products:
-        iprod = find_indices(species, lambda e: e == prod)[0]
-        ni = gas.product_stoich_coeff(prod, ir)
-
-        if ni > 0:
-            var = f'coi({iprod+1})'
-            mult_expr = stoich_to_mult(var, ni)
-            if mult_expr != '1.0':
-                string_prod += f'*({mult_expr})'
-    
-    if R.reaction_type == 'three-body-Arrhenius':
-      string_reac=string_reac+'*M'
-      string_prod=string_prod+'*M'
-      # by default all species have efficiency 1.0
-      efficiencies = R.third_body.efficiencies
-      use_eff = len(efficiencies) > 0
-
-      if use_eff:
-          M_terms = []
-          for isp, sp in enumerate(species):
-            if sp in efficiencies:
-              eff = efficiencies[sp]
+def format_third_body(tb, sp_index, ns_r: int) -> str:
+    """Build a compact Fortran expression for the third-body concentration M."""
+    def_eff = float(tb.default_efficiency)
+    effs = {sp: float(v) for sp, v in tb.efficiencies.items() if sp in sp_index}
+    terms = []
+    if def_eff == 0.0:
+        for sp in sorted(effs, key=lambda s: sp_index[s]):
+            eff = effs[sp]
+            if eff == 0.0:
+                continue
+            slot = sp_index[sp]
+            if eff == 1.0:
+                terms.append(f'coi({slot})')
             else:
-              eff = R.third_body.efficiency(sp)
-            coeff = format_eff(eff)
-            if coeff != '*0': M_terms.append(f'coi({isp+1}){coeff}')
-          Mstring = 'M=' + '+'.join(M_terms)
-      else:
-          Mstring = f'M=sum(coi(1:{len(species)}))'
+                terms.append(f'coi({slot})*{freal(eff)}')
+        return 'M=' + ('+'.join(terms) if terms else '0.0d0')
 
-      f.write(Mstring+'\n')
-
-  elif (R.reaction_type=='falloff-Troe'):
-    ir_troe += 1
-    # by default all species have efficiency 1.0
-    efficiencies = R.third_body.efficiencies
-    use_eff = len(efficiencies) > 0
-
-    if use_eff:
-      M_terms = []
-      for isp, sp in enumerate(species):
-        eff = efficiencies.get(sp, 1.0)
-        coeff = format_eff(eff)
-        M_terms.append(f'coi({isp+1}){coeff}')
-      Mstring = 'M=' + '+'.join(M_terms)
+    if def_eff == 1.0:
+        base = f'sum(coi(1:{ns_r}))'
     else:
-      Mstring = f'M=sum(coi(1:{len(species)}))'
+        base = f'{freal(def_eff)}*sum(coi(1:{ns_r}))'
+    parts = [base]
+    for sp in sorted(effs, key=lambda s: sp_index[s]):
+        delta = effs[sp] - def_eff
+        if delta == 0.0:
+            continue
+        slot = sp_index[sp]
+        if delta == 1.0:
+            parts.append(f'+coi({slot})')
+        elif delta == -1.0:
+            parts.append(f'-coi({slot})')
+        elif delta > 0.0:
+            parts.append(f'+coi({slot})*{freal(delta)}')
+        else:
+            parts.append(f'-coi({slot})*{freal(-delta)}')
+    return 'M=' + ''.join(parts)
 
-    f.write(Mstring+'\n')
-    f.write(f"k = f_k_troe({ir_troe},Tint,Tdiff,M)\n")
-    string_reac='prodf('+str(ir+1)+')=k(1)'
-    string_prod='prodb('+str(ir+1)+')=k(2)'
 
-    for react in R.reactants:
-        ireact = find_indices(species, lambda e: e == react)[0]
-        ni = gas.reactant_stoich_coeff(react, ir)
+def generate(infilename: str, outfilename: str, mechname: str) -> None:
+    if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', mechname):
+        raise ValueError(
+            f'Invalid Fortran identifier {mechname!r} for module/subroutine name; '
+            'pass --name with letters, digits, and underscores only.'
+        )
 
-        if ni > 0:
-            var = f'coi({ireact+1})'
-            mult_expr = stoich_to_mult(var, ni)
-            if mult_expr != '1.0':
-                string_reac += f'*({mult_expr})'
+    gas = ct.Solution(infilename)
+    species = list(gas.species_names)
+    ns_r = len(species)
+    sp_index = {s: i + 1 for i, s in enumerate(species)}
+    all_reactions = list(gas.reactions())
+    nr = len(all_reactions)
 
-    for prod in R.products:
-        iprod = find_indices(species, lambda e: e == prod)[0]
-        ni = gas.product_stoich_coeff(prod, ir)
+    has_tb = any(
+        r.reaction_type in ('three-body-Arrhenius', 'falloff-Troe', 'falloff-Lindemann')
+        for r in all_reactions
+    )
+    has_k2 = any(
+        r.reaction_type in ('falloff-Troe', 'falloff-Lindemann', 'pressure-dependent-Arrhenius')
+        for r in all_reactions
+    )
+    has_plog = any(r.reaction_type == 'pressure-dependent-Arrhenius' for r in all_reactions)
+    has_rev = any(r.reversible for r in all_reactions)
 
-        if ni > 0:
-            var = f'coi({iprod+1})'
-            mult_expr = stoich_to_mult(var, ni)
-            if mult_expr != '1.0':
-                string_prod += f'*({mult_expr})'
+    with open(outfilename, 'w') as f:
+        f.write(f'module {mechname}_mod\n')
+        f.write('implicit none\n')
+        f.write('contains\n')
+        f.write(f'subroutine {mechname}(roi,temp,omegadot)\n')
+        f.write('use FLINT_Lib_Thermodynamic\n')
+        f.write('use FLINT_Lib_Chemistry_data\n')
+        if has_k2:
+            f.write('use FLINT_Lib_Chemistry_falloff\n')
+        f.write('implicit none\n')
+        f.write('real(8), intent(inout) :: roi(ns)\n')
+        f.write('real(8), intent(in)    :: temp\n')
+        f.write('real(8), intent(out)   :: omegadot(ns)\n\n')
+        f.write('real(8) :: coi(ns), Tdiff\n')
+        if has_tb:
+            f.write('real(8) :: M !< Third body\n')
+        if has_plog:
+            f.write('real(8) :: pres, lnp !< Ideal-gas pressure [Pa] and ln(p) for PLOG\n')
+        f.write('integer :: is, T_i, Tint(2)\n')
+        if nr > 0:
+            f.write(f'real(8) :: prodf(1:{nr})\n')
+        if has_rev:
+            f.write(f'real(8) :: prodb(1:{nr})\n')
+        if has_k2:
+            f.write('real(8) :: k(2) !< Pressure-dependent rate coefficients\n')
+        f.write('\n')
+        f.write('! Define the whole INTENT(OUT) block first: an INTENT(OUT) dummy is undefined on\n')
+        f.write('! entry, so species after this routine\'s own slots (allowed by the mechanism\n')
+        f.write('! contract: they are inert) would otherwise receive whatever the caller passed.\n')
+        f.write('omegadot = 0.0d0\n\n')
 
-  elif (R.reaction_type=='falloff-Lindemann'):
-    ir_lindemann += 1
-    # by default all species have efficiency 1.0
-    efficiencies = R.third_body.efficiencies
-    use_eff = len(efficiencies) > 0
+        f.write('do is = 1, ns\n')
+        f.write('  coi(is) = roi(is)/Wm_tab(is) ! kmol/m^3\n')
+        f.write('enddo\n')
+        f.write('T_i = int(temp)\n')
+        f.write('Tdiff = temp - T_i\n')
+        f.write('Tint(1) = T_i\n')
+        f.write('Tint(2) = T_i + 1\n')
+        if has_plog:
+            f.write('pres = sum(coi(1:ns))*Runiv*temp\n')
+            f.write('if (pres > 0.0d0) then\n')
+            f.write('  lnp = log(pres)\n')
+            f.write('else\n')
+            f.write('  lnp = -huge(1.0d0)\n')
+            f.write('endif\n')
 
-    if use_eff:
-      M_terms = []
-      for isp, sp in enumerate(species):
-        eff = efficiencies.get(sp, 1.0)
-        coeff = format_eff(eff)
-        M_terms.append(f'coi({isp+1}){coeff}')
-      Mstring = 'M=' + '+'.join(M_terms)
+        ir_arrh = 0
+        ir_troe = 0
+        ir_lind = 0
+        ir_plog = 0
+        sp_terms = [[] for _ in range(ns_r)]  # (dnu, ir1, reversible)
+
+        for ir, R in enumerate(all_reactions):
+            ir1 = ir + 1
+            rt = R.reaction_type
+            f.write(f'! reac n. {ir1}: {R.equation}\n')
+
+            if rt in ('falloff-Troe', 'falloff-Lindemann') and R.orders:
+                raise ValueError(
+                    f'Reaction {ir1} ({R.equation}): explicit reaction orders are not supported on {rt}'
+                )
+
+            if rt in ('Arrhenius', 'three-body-Arrhenius'):
+                ir_arrh += 1
+                if rt == 'three-body-Arrhenius':
+                    f.write(format_third_body(R.third_body, sp_index, ns_r) + '\n')
+                fwd_head = f'f_kf({ir_arrh},Tint,Tdiff)'
+                rev_head = f'f_kb({ir_arrh},Tint,Tdiff)'
+            elif rt == 'falloff-Troe':
+                ir_troe += 1
+                f.write(format_third_body(R.third_body, sp_index, ns_r) + '\n')
+                f.write(f'k = f_k_troe({ir_troe},Tint,Tdiff,M)\n')
+                fwd_head = 'k(1)'
+                rev_head = 'k(2)'
+            elif rt == 'falloff-Lindemann':
+                ir_lind += 1
+                f.write(format_third_body(R.third_body, sp_index, ns_r) + '\n')
+                f.write(f'k = f_k_lindemann({ir_lind},Tint,Tdiff,M)\n')
+                fwd_head = 'k(1)'
+                rev_head = 'k(2)'
+            elif rt == 'pressure-dependent-Arrhenius':
+                ir_plog += 1
+                f.write(f'k = f_k_plog({ir_plog},Tint,Tdiff,lnp)\n')
+                fwd_head = 'k(1)'
+                rev_head = 'k(2)'
+            else:
+                raise ValueError(f'Reaction {ir1} ({R.equation}): unsupported reaction type {rt!r}')
+
+            # Forward concentration factors (reactants overridden by explicit orders)
+            fwd_orders = {sp: float(nu) for sp, nu in R.reactants.items()}
+            if R.orders:
+                for sp, o in R.orders.items():
+                    fwd_orders[sp] = float(o)
+            fwd_factors = []
+            for sp in sorted(fwd_orders, key=lambda s: sp_index[s]):
+                fac = order_factor(f'coi({sp_index[sp]})', fwd_orders[sp])
+                if fac is not None:
+                    fwd_factors.append(f'({fac})')
+            s_fwd = f'prodf({ir1})=' + fwd_head
+            if fwd_factors:
+                s_fwd += '*' + '*'.join(fwd_factors)
+            if rt == 'three-body-Arrhenius':
+                s_fwd += '*M'
+            f.write(s_fwd + '\n')
+
+            if R.reversible:
+                rev_factors = []
+                for sp in sorted(R.products, key=lambda s: sp_index[s]):
+                    fac = order_factor(f'coi({sp_index[sp]})', float(R.products[sp]))
+                    if fac is not None:
+                        rev_factors.append(f'({fac})')
+                s_rev = f'prodb({ir1})=' + rev_head
+                if rev_factors:
+                    s_rev += '*' + '*'.join(rev_factors)
+                if rt == 'three-body-Arrhenius':
+                    s_rev += '*M'
+                f.write(s_rev + '\n')
+
+            # Net stoichiometric contributions
+            involved = set(R.reactants.keys()) | set(R.products.keys())
+            for sp in involved:
+                dnu = float(R.products.get(sp, 0.0)) - float(R.reactants.get(sp, 0.0))
+                if dnu != 0.0:
+                    sp_terms[sp_index[sp] - 1].append((dnu, ir1, R.reversible))
+
+        f.write('! species source terms\n')
+        for idx, terms in enumerate(sp_terms):
+            isp = idx + 1
+            if not terms:
+                continue
+            for start in range(0, len(terms), CHUNK_SIZE):
+                chunk = terms[start:start + CHUNK_SIZE]
+                pieces = []
+                for dnu, ir1, rev in chunk:
+                    rate_expr = f'(prodf({ir1})-prodb({ir1}))' if rev else f'prodf({ir1})'
+                    if dnu == 1.0:
+                        pieces.append(f'+{rate_expr}')
+                    elif dnu == -1.0:
+                        pieces.append(f'-{rate_expr}')
+                    elif dnu > 0.0:
+                        pieces.append(f'+{freal(dnu)}*{rate_expr}')
+                    else:
+                        pieces.append(f'-{freal(-dnu)}*{rate_expr}')
+                f.write(f'omegadot({isp})=omegadot({isp})' + ''.join(pieces) + '\n')
+            f.write(f'omegadot({isp})=Wm_tab({isp})*omegadot({isp})\n')
+
+        f.write(f'end subroutine {mechname}\n')
+        f.write(f'end module {mechname}_mod\n')
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description='Generate a FLINT Fortran chemistry module from Cantera YAML.')
+    parser.add_argument('mech', help='Mechanism base name (<mech>.yaml -> <mech>.f90) or path to a .yaml file')
+    parser.add_argument('-o', '--output', default=None, help='Output Fortran file path (default: <mech>.f90)')
+    parser.add_argument('--name', default=None, help='Fortran subroutine/module base name (default: stem of <mech>)')
+    args = parser.parse_args(argv)
+
+    if args.mech.endswith(('.yaml', '.yml')):
+        infilename = args.mech
+        stem = os.path.splitext(os.path.basename(args.mech))[0]
+        default_out = os.path.splitext(args.mech)[0] + '.f90'
     else:
-      Mstring = f'M=sum(coi(1:{len(species)}))'
+        infilename = args.mech + '.yaml'
+        stem = os.path.basename(args.mech)
+        default_out = args.mech + '.f90'
 
-    f.write(Mstring+'\n')
-    f.write(f"k = f_k_lindemann({ir_lindemann},Tint,Tdiff,M)\n")
-    string_reac='prodf('+str(ir+1)+')=k(1)'
-    string_prod='prodb('+str(ir+1)+')=k(2)'
+    outfilename = args.output if args.output is not None else default_out
+    mechname = args.name if args.name is not None else stem
 
-    for react in R.reactants:
-        ireact = find_indices(species, lambda e: e == react)[0]
-        ni = gas.reactant_stoich_coeff(react, ir)
+    generate(infilename, outfilename, mechname)
+    print(f'YTF: wrote {outfilename} (module {mechname}_mod, subroutine {mechname})')
+    return 0
 
-        if ni > 0:
-            var = f'coi({ireact+1})'
-            mult_expr = stoich_to_mult(var, ni)
-            if mult_expr != '1.0':
-                string_reac += f'*({mult_expr})'
 
-    for prod in R.products:
-        iprod = find_indices(species, lambda e: e == prod)[0]
-        ni = gas.product_stoich_coeff(prod, ir)
-
-        if ni > 0:
-            var = f'coi({iprod+1})'
-            mult_expr = stoich_to_mult(var, ni)
-            if mult_expr != '1.0':
-                string_prod += f'*({mult_expr})'
-
-  f.write(string_reac+'\n')
-  f.write(string_prod+'\n')
-  
-  ir=ir+1
-
-# Writing of omegadot
-f.write('! species source terms\n')
-isp=1
-for spec in species:
-  # check if species is present in at least one reaction
-  present=False 
-  for R in all_reactions:
-    if (spec in R.reactants) or (spec in R.products):
-      present=True
-       
-  if (present):
-    string='omegadot('+str(isp)+')=Wm_tab('+str(isp)+')*('
-    ir=0
-    for R in all_reactions:
-      if (spec in R.reactants) or (spec in R.products):
-        nir = gas.reactant_stoich_coeff(spec, ir)
-        nip = gas.product_stoich_coeff(spec, ir)
-        string=string+'+('+str(nip)+'-'+str(nir)+')*(prodf('+str(ir+1)+')-prodb('+str(ir+1)+'))'
-
-      ir=ir+1
-    string=string+(')')
-  else:
-    string='omegadot('+str(isp)+')=0.d0'
-    
-  f.write(string+'\n')
-  
-  isp=isp+1
-  
-f.write('end subroutine '+mechname+'\n')
-f.write('end module '+mechname+'_mod\n')
+if __name__ == '__main__':
+    sys.exit(main())

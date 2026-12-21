@@ -28,7 +28,9 @@
 !    2.. on another grid (rates-zone2-shift) and one with an interior row missing and another one twice
 !    (rates-gap) are refused (ios = 6; before, the rows were copied under other temperatures); the same
 !    gap in the last zone of a transport and of a binary-diffusion table (ios = 3) and in zone 1 of the
-!    thermo table (thermo-gap, ios = 4).
+!    thermo table (thermo-gap, ios = 4);
+!  - row temperatures off the integers by more than 1e-8 K (1500.4 K inside a zone, 1400.4 K as the first row):
+!    refused (ios = 6, thermo ios = 4; before, nint() took them as the integer row); 1500.0000000001 K accepted.
 ! Exit code 1 on failure.
 program test
   use FLINT_Lib_Thermodynamic
@@ -177,6 +179,20 @@ program test
   call verdict('rate table without row 1500 K and with row 1499 K twice (first row, last row and row count ' // &
     'of the 1 K grid): refused with ios = 6', err == 6)
   call free_chemistry_data()
+  ! row temperatures within 1e-8 K of T1, T1+1, .., T2: nint() alone took a row labelled 1500.4 K (zone 2,
+  ! interior row) or 1400.4 K (first row of zone 1) as the integer row (copies of rates-equal made here)
+  call fractional_copy('rates-equal', 'chemistry-Arrhenius.dat', '1500.000 ', '1500.400 ', 2, 'tmp-rates-frac')
+  err = read_chemistry(folder='ranges/tmp-rates-frac', mech_name=mech_name)
+  call verdict('rate table with row 1500.4 K in zone 2 (within 0.5 K of the 1 K grid): refused with ios = 6', err == 6)
+  call free_chemistry_data()
+  call fractional_copy('rates-equal', 'chemistry-Arrhenius.dat', '1400.000 ', '1400.400 ', 1, 'tmp-rates-frac1')
+  err = read_chemistry(folder='ranges/tmp-rates-frac1', mech_name=mech_name)
+  call verdict('rate table with first row 1400.4 K: refused with ios = 6', err == 6)
+  call free_chemistry_data()
+  call fractional_copy('rates-equal', 'chemistry-Arrhenius.dat', '1500.000 ', '1500.0000000001 ', 2, 'tmp-rates-tiny')
+  err = read_chemistry(folder='ranges/tmp-rates-tiny', mech_name=mech_name)
+  call verdict('rate table with row 1500.0000000001 K (within 1e-8 K): accepted', err == 0)
+  call free_chemistry_data()
   call execute_command_line(trim(self)//' child-grid > ranges/child-grid.out 2> ranges/child-grid.err', exitstat=err)
   call verdict('child process: ends normally (exit status 0)', err == 0)
   call execute_command_line('test "$(command grep -c -F ''[ERROR] FLINT read_'' ranges/child-grid.err)" = 8', exitstat=err)
@@ -207,6 +223,11 @@ program test
   err = read_idealgas_thermo('ranges/thermo-gap/')
   call verdict('thermo table without row 1500 K and with row 1499 K twice (first row, last row and row count ' // &
     'of the 1 K grid): refused with ios = 4', err == 4)
+  call free_thermo()
+  call fractional_copy('thermo-1400', 'thermo.dat', '1500.0 ', '1500.4 ', 2, 'tmp-thermo-frac')
+  err = read_idealgas_thermo('ranges/tmp-thermo-frac/')
+  call verdict('thermo table with row 1500.4 K in zone 2: refused with ios = 4', err == 4)
+  call execute_command_line('rm -rf ranges/tmp-rates-frac ranges/tmp-rates-frac1 ranges/tmp-rates-tiny ranges/tmp-thermo-frac')
   ! zone i is species i of phase.txt, as in transport.dat
   call free_thermo()
   err = read_idealgas_thermo('ranges/thermo-missing-zone')
@@ -229,6 +250,16 @@ contains
       nfail = nfail + 1
     endif
   end subroutine verdict
+  ! copy of fixture folder src into dst with the row that starts with old in zone n rewritten to start with new
+  subroutine fractional_copy(src, file, old, new, n, dst)
+    character(*), intent(in) :: src, file, old, new, dst
+    integer, intent(in) :: n
+    character(16) :: nz
+    write(nz,'(I0)') n
+    call execute_command_line('rm -rf ranges/'//dst//' && cp -r ranges/'//src//' ranges/'//dst//' && awk ''{s=$0; ' // &
+      'sub(/^ +/, "", s)} index(s, "'//old//'") == 1 {k++; if (k == '//trim(nz)//') sub("'//old//'", "'//new//'")} 1'' ' // &
+      'ranges/'//src//'/'//file//' > ranges/'//dst//'/'//file)
+  end subroutine fractional_copy
   ! the phase arrays and thermo tables, before reloading phase.txt and thermo.dat
   subroutine free_thermo()
     if (allocated(species_names)) deallocate(species_names)

@@ -47,6 +47,14 @@ a major, a minor and a patch release of FLINT may change.
 - `read_chemistry` parses `N.ro reactions` after `=` instead of a fixed `I4` field (removing the
   9999-reaction limit).
 
+### Fixed
+
+- The 1 K grid check of the thermo, transport and rate tables (`grid_1K_zone`: `thermo.dat`, `transport.dat`, `diffusion.dat`,
+  `chemistry-Arrhenius.dat`, `chemistry-Troe.dat`, `chemistry-Lindemann.dat`) compares every row temperature with
+  its integer within `1e-8` K: `nint` took a row labelled 1000.4 K as the 1000 K row, so its values were stored at
+  the wrong temperature. A non-finite row temperature is refused too (it was passed to `nint`). Tests in
+  `chemistry/ranges`.
+
 ## [2.1.1] - 2026-12-10
 
 ### Fixed

@@ -749,9 +749,11 @@ last row). FLINT checks it when the files are loaded:
 - in every table (`thermo.dat`, `transport.dat`, `diffusion.dat`, `chemistry-Arrhenius.dat`,
   `chemistry-Troe.dat`, `chemistry-Lindemann.dat`, `chemistry-Plog.dat`) every zone or reaction
   block must hold the rows T1, T1+1, .., T2 of the first zone/block (1 K step, no row missing or
-  repeated); the rows are checked one by one, and a table that breaks it is refused with an
-  `[ERROR]` line (`read_idealgas_thermo` returns `ios = 4`,
-  `read_idealgas_transport`/`read_idealgas_diffusion` `ios = 3`, `read_chemistry` `ios = 6`);
+  repeated), each row temperature within `1e-8` K of its integer (`|T_row - T| <= 1e-8`: a row
+  labelled 1000.4 K is not the 1000 K row, and a non-finite temperature is refused); the rows are
+  checked one by one, and a table that breaks it is refused with an `[ERROR]` line
+  (`read_idealgas_thermo` returns `ios = 4`, `read_idealgas_transport`/`read_idealgas_diffusion`
+  `ios = 3`, `read_chemistry` `ios = 6`);
 - `transport.dat` and `diffusion.dat` must end at the last row of `thermo.dat` and start at or
   below its first row. A table that starts lower is accepted and read at T kelvin (its rows below
   the range of `thermo.dat` are not used); a table that starts higher or ends at another row is

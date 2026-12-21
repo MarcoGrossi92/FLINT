@@ -35,7 +35,7 @@ contains
     integer :: nord, isp, nr_file, np_file, nlen, got, ntok
     real(8) :: order, rdum, Trow, kcrow
     real(8), allocatable :: p_tmp(:), k_tmp(:)
-    logical :: have_T_grid
+    logical :: have_T_grid, bad_delim
 
     nrc_arrh = 0
     nrc_troe = 0
@@ -437,12 +437,12 @@ contains
         ios = 3
         return
       endif
-      call next_plog_line(unitfile, plog_buf, nlen, ios)
+      call next_plog_line(unitfile, plog_buf, nlen, ntok, bad_delim, ios)
       if (ios /= 0 .or. trim(adjustl(plog_buf(1:nlen))) /= 'format 1') then
         call say_err('[ERROR] FLINT read_chemistry: chemistry-Plog.dat must start with "format 1"')
         close(unitfile); ios = 4; return
       endif
-      call next_plog_line(unitfile, plog_buf, nlen, ios)
+      call next_plog_line(unitfile, plog_buf, nlen, ntok, bad_delim, ios)
       if (ios /= 0) then
         call say_err('[ERROR] FLINT read_chemistry: chemistry-Plog.dat missing "reactions" header')
         close(unitfile); ios = 4; return
@@ -456,7 +456,7 @@ contains
       endif
       allocate(plog_rxn(1:nrc_plog))
       do i = 1, nrc_plog
-        call next_plog_line(unitfile, plog_buf, nlen, ios)
+        call next_plog_line(unitfile, plog_buf, nlen, ntok, bad_delim, ios)
         if (ios /= 0) then
           call say_err('[ERROR] FLINT read_chemistry: chemistry-Plog.dat ended before reading all PLOG reactions')
           close(unitfile); ios = 4; return
@@ -467,7 +467,7 @@ contains
           call say_err(trim(errmsg)//'"')
           close(unitfile); ios = 4; return
         endif
-        call next_plog_line(unitfile, plog_buf, nlen, ios)
+        call next_plog_line(unitfile, plog_buf, nlen, ntok, bad_delim, ios)
         if (ios /= 0) then; close(unitfile); ios = 4; return; endif
         read(plog_buf(1:nlen), *, iostat=ios) kw, np_file
         if (ios /= 0 .or. trim(kw) /= 'pressures' .or. np_file < 1) then
@@ -479,15 +479,14 @@ contains
         allocate(p_tmp(1:np_file), k_tmp(1:np_file))
         got = 0
         do while (got < np_file)
-          call next_plog_line(unitfile, plog_buf, nlen, ios)
+          call next_plog_line(unitfile, plog_buf, nlen, ntok, bad_delim, ios)
           if (ios /= 0) then
             write(errmsg,'(A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
               ' pressure list ended after ', got, ' of ', np_file, ' values'
             call say_err(trim(errmsg))
             close(unitfile); ios = 4; return
           endif
-          ntok = count_tokens(plog_buf(1:nlen))
-          if (ntok > np_file - got .or. scan(plog_buf(1:nlen), ',/*') > 0) then
+          if (ntok > np_file - got .or. bad_delim) then
             write(errmsg,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
               ' malformed pressure list (expected ', np_file, ' whitespace-separated values)'
             call say_err(trim(errmsg))
@@ -518,7 +517,7 @@ contains
             endif
           endif
         enddo
-        call next_plog_line(unitfile, plog_buf, nlen, ios)
+        call next_plog_line(unitfile, plog_buf, nlen, ntok, bad_delim, ios)
         if (ios /= 0) then; close(unitfile); ios = 4; return; endif
         read(plog_buf(1:nlen), *, iostat=ios) kw, Tt1, Tt2
         if (ios /= 0 .or. trim(kw) /= 'temperatures') then
@@ -560,17 +559,30 @@ contains
         do k = 1, np_file - 1
           plog_rxn(i)%inv_dlnp(k) = 1d0 / (plog_rxn(i)%lnp(k+1) - plog_rxn(i)%lnp(k))
         enddo
-        call next_plog_line(unitfile, plog_buf, nlen, ios)
+        call next_plog_line(unitfile, plog_buf, nlen, ntok, bad_delim, ios)
         if (ios /= 0 .or. trim(adjustl(plog_buf(1:nlen))) /= 'data') then
           write(errmsg,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' missing "data" keyword'
           call say_err(trim(errmsg))
           close(unitfile); ios = 4; return
         endif
         do Tt = Ti1, Ti2
-          read(unitfile, *, iostat=ios) Trow, kcrow, k_tmp(1:np_file)
+          call next_plog_line(unitfile, plog_buf, nlen, ntok, bad_delim, ios)
           if (ios /= 0) then
             write(errmsg,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
-              ' malformed or missing row at T = ', Tt, ' K'
+              ' missing data row at T = ', Tt, ' K'
+            call say_err(trim(errmsg))
+            close(unitfile); ios = 4; return
+          endif
+          if (ntok /= np_file + 2 .or. bad_delim) then
+            write(errmsg,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+              ' data row at T = ', Tt, ' K has ', ntok, ' values, expected ', np_file + 2, ' (T, k_c, k_1..k_np)'
+            call say_err(trim(errmsg))
+            close(unitfile); ios = 4; return
+          endif
+          read(plog_buf(1:nlen), *, iostat=ios) Trow, kcrow, k_tmp(1:np_file)
+          if (ios /= 0) then
+            write(errmsg,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+              ' malformed data row at T = ', Tt, ' K'
             call say_err(trim(errmsg))
             close(unitfile); ios = 4; return
           endif
@@ -604,7 +616,7 @@ contains
             plog_rxn(i)%lnk(Tt, k) = log(max(k_tmp(k), 1d-300))
           enddo
         enddo
-        call next_plog_line(unitfile, plog_buf, nlen, ios)
+        call next_plog_line(unitfile, plog_buf, nlen, ntok, bad_delim, ios)
         if (ios /= 0 .or. trim(adjustl(plog_buf(1:nlen))) /= 'end reaction') then
           write(errmsg,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' missing "end reaction"'
           call say_err(trim(errmsg))
@@ -623,13 +635,16 @@ contains
       write(error_unit,'(A)') msg
     end subroutine say_err
 
-    subroutine next_plog_line(u, buf, nlen, stat)
+    subroutine next_plog_line(u, buf, nlen, ntok, bad_delim, stat)
       integer, intent(in) :: u
       character(len=:), allocatable, intent(inout) :: buf
-      integer, intent(out) :: nlen, stat
+      integer, intent(out) :: nlen, ntok, stat
+      logical, intent(out) :: bad_delim
       character(len=:), allocatable :: tmp
-      integer :: n, pos, m, cap
-      if (.not. allocated(buf)) allocate(character(len=4096) :: buf)
+      character(len=1) :: ch
+      integer :: n, m, cap, last_nonblank
+      logical :: in_tok
+      if (.not. allocated(buf)) allocate(character(len=512) :: buf)
       do
         nlen = 0
         do
@@ -643,6 +658,7 @@ contains
             if (nlen > 0) stat = 0
             exit
           elseif (stat /= 0) then
+            ntok = 0; bad_delim = .false.
             return
           else
             cap = len(buf)
@@ -651,33 +667,34 @@ contains
             call move_alloc(tmp, buf)
           endif
         enddo
-        if (stat /= 0) return
-        pos = index(buf(1:nlen), '#')
-        if (pos > 0) nlen = pos - 1
+        if (stat /= 0) then
+          ntok = 0; bad_delim = .false.
+          return
+        endif
+        ntok = 0
+        in_tok = .false.
+        bad_delim = .false.
+        last_nonblank = 0
         do m = 1, nlen
-          if (buf(m:m) == achar(9) .or. buf(m:m) == achar(13)) buf(m:m) = ' '
+          ch = buf(m:m)
+          if (ch == '#') then
+            exit
+          elseif (ch == ' ' .or. ch == achar(9) .or. ch == achar(13)) then
+            if (ch /= ' ') buf(m:m) = ' '
+            in_tok = .false.
+          else
+            if (ch == ',' .or. ch == '/' .or. ch == '*') bad_delim = .true.
+            if (.not. in_tok) then
+              ntok = ntok + 1
+              in_tok = .true.
+            endif
+            last_nonblank = m
+          endif
         enddo
-        nlen = len_trim(buf(1:nlen))
+        nlen = last_nonblank
         if (nlen > 0) return
       enddo
     end subroutine next_plog_line
-
-    pure integer function count_tokens(str) result(nt)
-      character(len=*), intent(in) :: str
-      integer :: m, slen
-      logical :: in_tok
-      nt = 0
-      in_tok = .false.
-      slen = len(str)
-      do m = 1, slen
-        if (str(m:m) == ' ') then
-          in_tok = .false.
-        elseif (.not. in_tok) then
-          nt = nt + 1
-          in_tok = .true.
-        endif
-      enddo
-    end function count_tokens
 
   end function read_chemistry
 

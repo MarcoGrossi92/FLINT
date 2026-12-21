@@ -9,7 +9,23 @@ program test
   use FLINT_Lib_Chemistry_falloff, only: f_k_plog
   use FLINT_Lib_Chemistry_wdot
   implicit none
-  integer :: nfail
+  integer :: nfail, err_child
+  character(len=512) :: self, arg
+  character(64) :: mech_child
+
+  call get_command_argument(0, self)
+  call get_command_argument(1, arg)
+  if (arg == 'child-short-row') then
+    ns = 4
+    allocate(wm_tab(4), Ri_tab(4), species_names(4))
+    species_names = [character(len=s_str_len) :: 'H2', 'O2', 'H2O', 'N2']
+    wm_tab = [2.016d0, 31.998d0, 18.015d0, 28.014d0]
+    Ri_tab = Runiv / wm_tab
+    err_child = read_chemistry(folder='plog/tmp-bad', mech_name=mech_child)
+    call free_chemistry_data()
+    if (err_child /= 4) stop 2
+    stop
+  endif
 
   nfail = 0
   call check_case('plog-basic', .true.)
@@ -293,6 +309,62 @@ contains
     ! 10h. More than np pressures on the line -> ios = 4
     call write_bad('format 1', 'reactions 1', 'pressures 2', '1e5 1e6 1e7', 'temperatures 100 101', '100 0 1 2', '101 0 1 2', 'end reaction')
     call verdict('refusal: pressure list with extra value on line -> ios = 4', read_bad() == 4)
+
+    ! 10i. Short data row (missing one k value) -> ios = 4 at the offending temperature (T = 100 K, not T = 101 K)
+    open(unit=99, file='plog/tmp-bad/chemistry-Plog.dat', status='replace', action='write')
+    write(99,'(A)') 'format 1'
+    write(99,'(A)') 'reactions 1'
+    write(99,'(A)') 'reaction 1'
+    write(99,'(A)') 'pressures 2'
+    write(99,'(A)') '1e5 1e6'
+    write(99,'(A)') 'temperatures 100 102'
+    write(99,'(A)') 'data'
+    write(99,'(A)') '100 0 1'
+    write(99,'(A)') '101 0 1 2'
+    write(99,'(A)') '102 0 1 2'
+    write(99,'(A)') 'end reaction'
+    close(99)
+    call verdict('refusal: short data row -> ios = 4', read_bad() == 4)
+    call execute_command_line(trim(self)//' child-short-row > plog/tmp-bad/short.out 2> plog/tmp-bad/short.err', exitstat=err)
+    ok = (err == 0)
+    if (ok) then
+      call execute_command_line('command grep -q -F ''at T = 100 K'' plog/tmp-bad/short.err', exitstat=err)
+      ok = (err == 0)
+    endif
+    call verdict('refusal: short data row reports offending temperature T = 100 K on stderr', ok)
+
+    ! 10j. Data row with an extra value -> ios = 4
+    call write_bad('format 1', 'reactions 1', 'pressures 2', '1e5 1e6', 'temperatures 100 101', '100 0 1 2 3', '101 0 1 2', 'end reaction')
+    call verdict('refusal: data row with extra value -> ios = 4', read_bad() == 4)
+
+    ! 10k. Blank line, full-line comment, and trailing comment inside data section -> ios = 0 with exact values
+    open(unit=99, file='plog/tmp-bad/chemistry-Plog.dat', status='replace', action='write')
+    write(99,'(A)') 'format 1'
+    write(99,'(A)') 'reactions 1'
+    write(99,'(A)') 'reaction 1'
+    write(99,'(A)') 'pressures 2'
+    write(99,'(A)') '1e5 1e6'
+    write(99,'(A)') 'temperatures 100 101'
+    write(99,'(A)') 'data'
+    write(99,'(A)') '# first row comment'
+    write(99,'(A)') ''
+    write(99,'(A)') '100 3.5 10.0 20.0 # inline comment'
+    write(99,'(A)') ''
+    write(99,'(A)') '101 4.5 30.0 40.0'
+    write(99,'(A)') 'end reaction'
+    close(99)
+    err = read_chemistry(folder='plog/tmp-bad', mech_name=mech_name)
+    ok = (err == 0)
+    if (ok) ok = (allocated(plog_rxn) .and. allocated(kc_plog_tab))
+    if (ok) ok = allocated(plog_rxn(1)%lnk)
+    if (ok) ok = (abs(kc_plog_tab(100, 1) - 3.5d0) <= 1d-14 .and. &
+      abs(plog_rxn(1)%lnk(100, 1) - log(10.0d0)) <= 1d-14 .and. &
+      abs(plog_rxn(1)%lnk(100, 2) - log(20.0d0)) <= 1d-14 .and. &
+      abs(kc_plog_tab(101, 1) - 4.5d0) <= 1d-14 .and. &
+      abs(plog_rxn(1)%lnk(101, 1) - log(30.0d0)) <= 1d-14 .and. &
+      abs(plog_rxn(1)%lnk(101, 2) - log(40.0d0)) <= 1d-14)
+    call verdict('acceptance: comments and blank lines inside data section -> ios = 0 with exact values', ok)
+    call free_chemistry_data()
 
     ! 11. T grid mismatch with chemistry-Arrhenius.dat -> ios = 6
     deallocate(wm_tab, Ri_tab, species_names)

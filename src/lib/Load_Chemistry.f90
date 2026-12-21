@@ -30,8 +30,9 @@ contains
     integer :: Ti1, Ti2, dummy23, Tt1, Tt2, Tf, iz, Tt
     character(len=64)  :: chardum, kw
     character(len=256) :: line
-    character(len=:), allocatable :: plog_file
-    integer :: nord, isp, nr_file, np_file
+    character(len=512) :: errmsg
+    character(len=:), allocatable :: plog_file, plog_buf
+    integer :: nord, isp, nr_file, np_file, nlen, got, ntok
     real(8) :: order, rdum, Trow, kcrow
     real(8), allocatable :: p_tmp(:), k_tmp(:)
     logical :: have_T_grid
@@ -436,79 +437,98 @@ contains
         ios = 3
         return
       endif
-      call next_plog_line(unitfile, line, ios)
-      if (ios /= 0 .or. trim(adjustl(line)) /= 'format 1') then
+      call next_plog_line(unitfile, plog_buf, nlen, ios)
+      if (ios /= 0 .or. trim(adjustl(plog_buf(1:nlen))) /= 'format 1') then
         call say_err('[ERROR] FLINT read_chemistry: chemistry-Plog.dat must start with "format 1"')
         close(unitfile); ios = 4; return
       endif
-      call next_plog_line(unitfile, line, ios)
+      call next_plog_line(unitfile, plog_buf, nlen, ios)
       if (ios /= 0) then
         call say_err('[ERROR] FLINT read_chemistry: chemistry-Plog.dat missing "reactions" header')
         close(unitfile); ios = 4; return
       endif
-      read(line, *, iostat=ios) kw, nr_file
+      read(plog_buf(1:nlen), *, iostat=ios) kw, nr_file
       if (ios /= 0 .or. trim(kw) /= 'reactions' .or. nr_file /= nrc_plog) then
-        write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction count does not match ', &
+        write(errmsg,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction count does not match ', &
           nrc_plog, ' PLOG reactions in chemistry-info.txt'
-        call say_err(trim(line))
+        call say_err(trim(errmsg))
         close(unitfile); ios = 4; return
       endif
       allocate(plog_rxn(1:nrc_plog))
       do i = 1, nrc_plog
-        call next_plog_line(unitfile, line, ios)
+        call next_plog_line(unitfile, plog_buf, nlen, ios)
         if (ios /= 0) then
           call say_err('[ERROR] FLINT read_chemistry: chemistry-Plog.dat ended before reading all PLOG reactions')
           close(unitfile); ios = 4; return
         endif
-        read(line, *, iostat=ios) kw, idum
+        read(plog_buf(1:nlen), *, iostat=ios) kw, idum
         if (ios /= 0 .or. trim(kw) /= 'reaction' .or. idum /= i) then
-          write(line,'(A,I0)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat expected "reaction ', i
-          call say_err(trim(line)//'"')
+          write(errmsg,'(A,I0)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat expected "reaction ', i
+          call say_err(trim(errmsg)//'"')
           close(unitfile); ios = 4; return
         endif
-        call next_plog_line(unitfile, line, ios)
+        call next_plog_line(unitfile, plog_buf, nlen, ios)
         if (ios /= 0) then; close(unitfile); ios = 4; return; endif
-        read(line, *, iostat=ios) kw, np_file
+        read(plog_buf(1:nlen), *, iostat=ios) kw, np_file
         if (ios /= 0 .or. trim(kw) /= 'pressures' .or. np_file < 1) then
-          write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+          write(errmsg,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
             ' has invalid "pressures" header (need np >= 1)'
-          call say_err(trim(line))
+          call say_err(trim(errmsg))
           close(unitfile); ios = 4; return
         endif
         allocate(p_tmp(1:np_file), k_tmp(1:np_file))
-        read(unitfile, *, iostat=ios) p_tmp(1:np_file)
-        if (ios /= 0) then
-          write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' malformed pressure list'
-          call say_err(trim(line))
-          close(unitfile); ios = 4; return
-        endif
+        got = 0
+        do while (got < np_file)
+          call next_plog_line(unitfile, plog_buf, nlen, ios)
+          if (ios /= 0) then
+            write(errmsg,'(A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+              ' pressure list ended after ', got, ' of ', np_file, ' values'
+            call say_err(trim(errmsg))
+            close(unitfile); ios = 4; return
+          endif
+          ntok = count_tokens(plog_buf(1:nlen))
+          if (ntok > np_file - got .or. scan(plog_buf(1:nlen), ',/*') > 0) then
+            write(errmsg,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+              ' malformed pressure list (expected ', np_file, ' whitespace-separated values)'
+            call say_err(trim(errmsg))
+            close(unitfile); ios = 4; return
+          endif
+          read(plog_buf(1:nlen), *, iostat=ios) p_tmp(got+1:got+ntok)
+          if (ios /= 0) then
+            write(errmsg,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+              ' malformed pressure list'
+            call say_err(trim(errmsg))
+            close(unitfile); ios = 4; return
+          endif
+          got = got + ntok
+        enddo
         do k = 1, np_file
           if (nan_bits(p_tmp(k)) .or. p_tmp(k) <= 0d0) then
-            write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+            write(errmsg,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
               ' pressure must be finite and positive'
-            call say_err(trim(line))
+            call say_err(trim(errmsg))
             close(unitfile); ios = 5; return
           endif
           if (k >= 2) then
             if (p_tmp(k) <= p_tmp(k-1)) then
-              write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+              write(errmsg,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
                 ' pressures must be strictly ascending'
-              call say_err(trim(line))
+              call say_err(trim(errmsg))
               close(unitfile); ios = 5; return
             endif
           endif
         enddo
-        call next_plog_line(unitfile, line, ios)
+        call next_plog_line(unitfile, plog_buf, nlen, ios)
         if (ios /= 0) then; close(unitfile); ios = 4; return; endif
-        read(line, *, iostat=ios) kw, Tt1, Tt2
+        read(plog_buf(1:nlen), *, iostat=ios) kw, Tt1, Tt2
         if (ios /= 0 .or. trim(kw) /= 'temperatures') then
-          write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' invalid "temperatures" header'
-          call say_err(trim(line))
+          write(errmsg,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' invalid "temperatures" header'
+          call say_err(trim(errmsg))
           close(unitfile); ios = 4; return
         endif
         if (Tt2 < Tt1) then
-          write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' has T2 < T1'
-          call say_err(trim(line))
+          write(errmsg,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' has T2 < T1'
+          call say_err(trim(errmsg))
           close(unitfile); ios = 6; return
         endif
         if (.not. have_T_grid) then
@@ -516,16 +536,16 @@ contains
           if (allocated(cp_tab)) then
             Tf = merge(1, Tmin, Tmin == 0)
             if (Ti1 > Tf .or. Ti2 < Tmax) then
-              write(line,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat covers ', Ti1, '..', Ti2, &
+              write(errmsg,'(A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat covers ', Ti1, '..', Ti2, &
                 ' K, the thermo tables ', Tf, '..', Tmax, ' K: the rate tables must cover the thermo temperature range'
-              call say_err(trim(line))
+              call say_err(trim(errmsg))
               close(unitfile); ios = 6; return
             endif
           endif
         elseif (Tt1 /= Ti1 .or. Tt2 /= Ti2) then
-          write(line,'(A,I0,A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+          write(errmsg,'(A,I0,A,I0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
             ' covers ', Tt1, '..', Tt2, ' K, expected ', Ti1, '..', Ti2, ' K: every rate table must share one temperature grid'
-          call say_err(trim(line))
+          call say_err(trim(errmsg))
           close(unitfile); ios = 6; return
         endif
         if (.not. allocated(kc_plog_tab)) allocate(kc_plog_tab(Ti1:Ti2, 1:nrc_plog))
@@ -540,54 +560,54 @@ contains
         do k = 1, np_file - 1
           plog_rxn(i)%inv_dlnp(k) = 1d0 / (plog_rxn(i)%lnp(k+1) - plog_rxn(i)%lnp(k))
         enddo
-        call next_plog_line(unitfile, line, ios)
-        if (ios /= 0 .or. trim(adjustl(line)) /= 'data') then
-          write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' missing "data" keyword'
-          call say_err(trim(line))
+        call next_plog_line(unitfile, plog_buf, nlen, ios)
+        if (ios /= 0 .or. trim(adjustl(plog_buf(1:nlen))) /= 'data') then
+          write(errmsg,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' missing "data" keyword'
+          call say_err(trim(errmsg))
           close(unitfile); ios = 4; return
         endif
         do Tt = Ti1, Ti2
           read(unitfile, *, iostat=ios) Trow, kcrow, k_tmp(1:np_file)
           if (ios /= 0) then
-            write(line,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+            write(errmsg,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
               ' malformed or missing row at T = ', Tt, ' K'
-            call say_err(trim(line))
+            call say_err(trim(errmsg))
             close(unitfile); ios = 4; return
           endif
           if (nan_bits(Trow)) then
-            write(line,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+            write(errmsg,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
               ' non-finite temperature at row ', Tt, ' K'
-            call say_err(trim(line))
+            call say_err(trim(errmsg))
             close(unitfile); ios = 6; return
           endif
           if (abs(Trow - dble(Tt)) > 1d-8) then
-            write(line,'(A,I0,A,G0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+            write(errmsg,'(A,I0,A,G0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
               ' row has T = ', Trow, ' K, expected ', Tt, ' K (1 K grid ', Ti1, '..', Ti2, ' K)'
-            call say_err(trim(line))
+            call say_err(trim(errmsg))
             close(unitfile); ios = 6; return
           endif
           if (nan_bits(kcrow)) then
-            write(line,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+            write(errmsg,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
               ' at T = ', Tt, ' K: k_c not finite: table not admissible'
-            call say_err(trim(line))
+            call say_err(trim(errmsg))
             close(unitfile); ios = 5; return
           endif
           kc_plog_tab(Tt, i) = kcrow
           do k = 1, np_file
             if (nan_bits(k_tmp(k)) .or. k_tmp(k) < 0d0) then
-              write(line,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+              write(errmsg,'(A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
                 ' at T = ', Tt, ' K: k_f < 0 or not finite: table not admissible'
-              call say_err(trim(line))
+              call say_err(trim(errmsg))
               close(unitfile); ios = 5; return
             endif
             ! Cantera 3.x underflow floor inside log(k): 1e-300
             plog_rxn(i)%lnk(Tt, k) = log(max(k_tmp(k), 1d-300))
           enddo
         enddo
-        call next_plog_line(unitfile, line, ios)
-        if (ios /= 0 .or. trim(adjustl(line)) /= 'end reaction') then
-          write(line,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' missing "end reaction"'
-          call say_err(trim(line))
+        call next_plog_line(unitfile, plog_buf, nlen, ios)
+        if (ios /= 0 .or. trim(adjustl(plog_buf(1:nlen))) /= 'end reaction') then
+          write(errmsg,'(A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, ' missing "end reaction"'
+          call say_err(trim(errmsg))
           close(unitfile); ios = 4; return
         endif
         deallocate(p_tmp, k_tmp)
@@ -603,22 +623,61 @@ contains
       write(error_unit,'(A)') msg
     end subroutine say_err
 
-    subroutine next_plog_line(u, buf, stat)
+    subroutine next_plog_line(u, buf, nlen, stat)
       integer, intent(in) :: u
-      character(len=*), intent(out) :: buf
-      integer, intent(out) :: stat
-      integer :: pos, m
+      character(len=:), allocatable, intent(inout) :: buf
+      integer, intent(out) :: nlen, stat
+      character(len=:), allocatable :: tmp
+      integer :: n, pos, m, cap
+      if (.not. allocated(buf)) allocate(character(len=4096) :: buf)
       do
-        read(u, '(A)', iostat=stat) buf
+        nlen = 0
+        do
+          n = 0
+          read(u, '(A)', advance='no', size=n, iostat=stat) buf(nlen+1:)
+          nlen = nlen + n
+          if (is_iostat_eor(stat)) then
+            stat = 0
+            exit
+          elseif (is_iostat_end(stat)) then
+            if (nlen > 0) stat = 0
+            exit
+          elseif (stat /= 0) then
+            return
+          else
+            cap = len(buf)
+            allocate(character(len=2*cap) :: tmp)
+            tmp(1:nlen) = buf(1:nlen)
+            call move_alloc(tmp, buf)
+          endif
+        enddo
         if (stat /= 0) return
-        do m = 1, len_trim(buf)
+        pos = index(buf(1:nlen), '#')
+        if (pos > 0) nlen = pos - 1
+        do m = 1, nlen
           if (buf(m:m) == achar(9) .or. buf(m:m) == achar(13)) buf(m:m) = ' '
         enddo
-        pos = index(buf, '#')
-        if (pos > 0) buf = buf(1:pos-1)
-        if (len_trim(buf) > 0) return
+        nlen = len_trim(buf(1:nlen))
+        if (nlen > 0) return
       enddo
     end subroutine next_plog_line
+
+    pure integer function count_tokens(str) result(nt)
+      character(len=*), intent(in) :: str
+      integer :: m, slen
+      logical :: in_tok
+      nt = 0
+      in_tok = .false.
+      slen = len(str)
+      do m = 1, slen
+        if (str(m:m) == ' ') then
+          in_tok = .false.
+        elseif (.not. in_tok) then
+          nt = nt + 1
+          in_tok = .true.
+        endif
+      enddo
+    end function count_tokens
 
   end function read_chemistry
 

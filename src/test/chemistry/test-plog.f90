@@ -164,6 +164,7 @@ contains
 
   subroutine check_refusals()
     integer :: err
+    logical :: ok
     character(64) :: mech_name
 
     if (allocated(wm_tab)) deallocate(wm_tab)
@@ -224,6 +225,74 @@ contains
     ! 10c. Fractional T within 1e-8 K tolerance -> ios = 0
     call write_bad('format 1', 'reactions 1', 'pressures 2', '1e5 1e6', 'temperatures 100 101', '100.0000000001 0 1 2', '101 0 1 2', 'end reaction')
     call verdict('acceptance: T = 100.0000000001 K within 1e-8 -> ios = 0', read_bad() == 0)
+
+    ! 10d. Comment and blank line between pressures <np> and values -> ios = 0 with exact values
+    open(unit=99, file='plog/tmp-bad/chemistry-Plog.dat', status='replace', action='write')
+    write(99,'(A)') 'format 1'
+    write(99,'(A)') 'reactions 1'
+    write(99,'(A)') 'reaction 1'
+    write(99,'(A)') 'pressures 2'
+    write(99,'(A)') '# pressures in Pa'
+    write(99,'(A)') ''
+    write(99,'(A)') '1.5e5 2.5e6'
+    write(99,'(A)') 'temperatures 100 101'
+    write(99,'(A)') 'data'
+    write(99,'(A)') '100 0 1 2'
+    write(99,'(A)') '101 0 1 2'
+    write(99,'(A)') 'end reaction'
+    close(99)
+    err = read_chemistry(folder='plog/tmp-bad', mech_name=mech_name)
+    ok = (err == 0)
+    if (ok) ok = allocated(plog_rxn)
+    if (ok) ok = (plog_rxn(1)%np == 2 .and. allocated(plog_rxn(1)%lnp))
+    if (ok) ok = (abs(plog_rxn(1)%lnp(1) - log(1.5d5)) <= 1d-14 .and. abs(plog_rxn(1)%lnp(2) - log(2.5d6)) <= 1d-14)
+    call verdict('acceptance: comment and blank line before pressure list -> ios = 0 with exact pressures', ok)
+    call free_chemistry_data()
+
+    ! 10e. Trailing comment on the pressure line -> ios = 0 with exact values
+    call write_bad('format 1', 'reactions 1', 'pressures 2', '1.5e5 2.5e6 # pressures in Pa', &
+      'temperatures 100 101', '100 0 1 2', '101 0 1 2', 'end reaction')
+    err = read_chemistry(folder='plog/tmp-bad', mech_name=mech_name)
+    ok = (err == 0)
+    if (ok) ok = allocated(plog_rxn)
+    if (ok) ok = (plog_rxn(1)%np == 2 .and. allocated(plog_rxn(1)%lnp))
+    if (ok) ok = (abs(plog_rxn(1)%lnp(1) - log(1.5d5)) <= 1d-14 .and. abs(plog_rxn(1)%lnp(2) - log(2.5d6)) <= 1d-14)
+    call verdict('acceptance: trailing comment on pressure line -> ios = 0 with exact pressures', ok)
+    call free_chemistry_data()
+
+    ! 10f. Multi-line pressure list (with inline comment and blank line) -> ios = 0 with exact values
+    open(unit=99, file='plog/tmp-bad/chemistry-Plog.dat', status='replace', action='write')
+    write(99,'(A)') 'format 1'
+    write(99,'(A)') 'reactions 1'
+    write(99,'(A)') 'reaction 1'
+    write(99,'(A)') 'pressures 3'
+    write(99,'(A)') '1.0e5 5.0e5 # first two levels'
+    write(99,'(A)') ''
+    write(99,'(A)') '# third level'
+    write(99,'(A)') '2.0e6'
+    write(99,'(A)') 'temperatures 100 101'
+    write(99,'(A)') 'data'
+    write(99,'(A)') '100 0 1 2 3'
+    write(99,'(A)') '101 0 1 2 3'
+    write(99,'(A)') 'end reaction'
+    close(99)
+    err = read_chemistry(folder='plog/tmp-bad', mech_name=mech_name)
+    ok = (err == 0)
+    if (ok) ok = allocated(plog_rxn)
+    if (ok) ok = (plog_rxn(1)%np == 3 .and. allocated(plog_rxn(1)%lnp))
+    if (ok) ok = (abs(plog_rxn(1)%lnp(1) - log(1.0d5)) <= 1d-14 .and. &
+      abs(plog_rxn(1)%lnp(2) - log(5.0d5)) <= 1d-14 .and. &
+      abs(plog_rxn(1)%lnp(3) - log(2.0d6)) <= 1d-14)
+    call verdict('acceptance: pressure list split across two lines -> ios = 0 with exact pressures', ok)
+    call free_chemistry_data()
+
+    ! 10g. Fewer than np pressures -> ios = 4
+    call write_bad('format 1', 'reactions 1', 'pressures 2', '1e5', 'temperatures 100 101', '100 0 1 2', '101 0 1 2', 'end reaction')
+    call verdict('refusal: pressure list with fewer than np values -> ios = 4', read_bad() == 4)
+
+    ! 10h. More than np pressures on the line -> ios = 4
+    call write_bad('format 1', 'reactions 1', 'pressures 2', '1e5 1e6 1e7', 'temperatures 100 101', '100 0 1 2', '101 0 1 2', 'end reaction')
+    call verdict('refusal: pressure list with extra value on line -> ios = 4', read_bad() == 4)
 
     ! 11. T grid mismatch with chemistry-Arrhenius.dat -> ios = 6
     deallocate(wm_tab, Ri_tab, species_names)

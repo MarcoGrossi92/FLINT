@@ -97,4 +97,345 @@ omegadot(6)=Wm_tab(6)*omegadot(6)
 omegadot(7)=omegadot(7)-prodf(6)+(prodf(9)-prodb(9))+0.5d0*prodf(10)-0.5d0*prodf(11)
 omegadot(7)=Wm_tab(7)*omegadot(7)
 end subroutine ytf_mix
+
+subroutine ytf_mix_jac(roi,temp,dwdr,dwdT)
+use FLINT_Lib_Thermodynamic
+use FLINT_Lib_Chemistry_data
+use FLINT_Lib_Chemistry_falloff
+implicit none
+real(8), intent(in)  :: roi(ns), temp
+real(8), intent(out) :: dwdr(ns,ns)
+real(8), intent(out) :: dwdT(ns)
+
+real(8) :: coi(ns), inv_wm
+real(8) :: Tdiff
+real(8) :: row_tb(1:8)
+real(8) :: ctot, pres, lnp, inv_ctot, row_plog(1:8)
+integer :: is, i, j, T_i, Tint(2)
+real(8) :: bp, dkb_T, dkf_T, dq_M, dq_T, fp, kb, kbM, kf, kfM, tmp
+real(8) :: fv(4)
+real(8) :: M
+real(8) :: k(2)
+real(8) :: dk_M(2)
+real(8) :: dk_lnp(2)
+real(8) :: dk_T(2)
+
+dwdr = 0.0d0
+dwdT = 0.0d0
+row_tb = 0.0d0
+row_plog = 0.0d0
+do is = 1, ns
+  coi(is) = roi(is)/Wm_tab(is)
+enddo
+T_i = int(temp)
+Tdiff = temp - T_i
+Tint(1) = T_i
+Tint(2) = T_i + 1
+ctot = sum(coi(1:ns))
+pres = ctot*Runiv*temp
+if (pres > 0.0d0) then
+  lnp = log(pres)
+  inv_ctot = 1.0d0 / ctot
+else
+  lnp = -huge(1.0d0)
+  inv_ctot = 0.0d0
+endif
+! reac n. 1: H + O2 <=> O + OH
+fp = (coi(2))*(coi(3))
+bp = (coi(4))*(coi(5))
+dkf_T = kf_tab(T_i+1,1) - kf_tab(T_i,1)
+kf = kf_tab(T_i,1) + Tdiff*dkf_T
+dkb_T = kb_tab(T_i+1,1) - kb_tab(T_i,1)
+kb = kb_tab(T_i,1) + Tdiff*dkb_T
+tmp = kf*coi(3)
+dwdr(2,2) = dwdr(2,2)-tmp
+dwdr(3,2) = dwdr(3,2)-tmp
+dwdr(4,2) = dwdr(4,2)+tmp
+dwdr(5,2) = dwdr(5,2)+tmp
+tmp = kf*coi(2)
+dwdr(2,3) = dwdr(2,3)-tmp
+dwdr(3,3) = dwdr(3,3)-tmp
+dwdr(4,3) = dwdr(4,3)+tmp
+dwdr(5,3) = dwdr(5,3)+tmp
+tmp = -kb*coi(5)
+dwdr(2,4) = dwdr(2,4)-tmp
+dwdr(3,4) = dwdr(3,4)-tmp
+dwdr(4,4) = dwdr(4,4)+tmp
+dwdr(5,4) = dwdr(5,4)+tmp
+tmp = -kb*coi(4)
+dwdr(2,5) = dwdr(2,5)-tmp
+dwdr(3,5) = dwdr(3,5)-tmp
+dwdr(4,5) = dwdr(4,5)+tmp
+dwdr(5,5) = dwdr(5,5)+tmp
+dq_T = dkf_T*fp - dkb_T*bp
+dwdT(2) = dwdT(2)-dq_T
+dwdT(3) = dwdT(3)-dq_T
+dwdT(4) = dwdT(4)+dq_T
+dwdT(5) = dwdT(5)+dq_T
+! reac n. 2: H2 + O => H + OH
+fp = (coi(1))*(coi(4))
+dkf_T = kf_tab(T_i+1,2) - kf_tab(T_i,2)
+kf = kf_tab(T_i,2) + Tdiff*dkf_T
+tmp = kf*coi(4)
+dwdr(1,1) = dwdr(1,1)-tmp
+dwdr(3,1) = dwdr(3,1)+tmp
+dwdr(4,1) = dwdr(4,1)-tmp
+dwdr(5,1) = dwdr(5,1)+tmp
+tmp = kf*coi(1)
+dwdr(1,4) = dwdr(1,4)-tmp
+dwdr(3,4) = dwdr(3,4)+tmp
+dwdr(4,4) = dwdr(4,4)-tmp
+dwdr(5,4) = dwdr(5,4)+tmp
+dq_T = dkf_T*fp
+dwdT(1) = dwdT(1)-dq_T
+dwdT(3) = dwdT(3)+dq_T
+dwdT(4) = dwdT(4)-dq_T
+dwdT(5) = dwdT(5)+dq_T
+! reac n. 3: 2 H + M <=> H2 + M
+M=sum(coi(1:8))+coi(1)*1.5d0+coi(6)*11.0d0
+dkf_T = kf_tab(T_i+1,3) - kf_tab(T_i,3)
+kf = kf_tab(T_i,3) + Tdiff*dkf_T
+dkb_T = kb_tab(T_i+1,3) - kb_tab(T_i,3)
+kb = kb_tab(T_i,3) + Tdiff*dkb_T
+kfM = kf*M
+kbM = kb*M
+dq_M = kf*coi(3)*coi(3) - kb*coi(1)
+row_tb(1) = row_tb(1)+dq_M
+row_tb(3) = row_tb(3)-2.0d0*dq_M
+tmp = -kbM+1.5d0*dq_M
+dwdr(1,1) = dwdr(1,1)+tmp
+dwdr(3,1) = dwdr(3,1)-2.0d0*tmp
+tmp = kfM*2.0d0*coi(3)
+dwdr(1,3) = dwdr(1,3)+tmp
+dwdr(3,3) = dwdr(3,3)-2.0d0*tmp
+tmp = 11.0d0*dq_M
+dwdr(1,6) = dwdr(1,6)+tmp
+dwdr(3,6) = dwdr(3,6)-2.0d0*tmp
+dq_T = (dkf_T*coi(3)*coi(3) - dkb_T*coi(1))*M
+dwdT(1) = dwdT(1)+dq_T
+dwdT(3) = dwdT(3)-2.0d0*dq_T
+! reac n. 4: H + OH + H2O <=> H2O + H2O
+fp = (coi(3))*(coi(5))
+M=coi(6)
+dkf_T = kf_tab(T_i+1,4) - kf_tab(T_i,4)
+kf = kf_tab(T_i,4) + Tdiff*dkf_T
+dkb_T = kb_tab(T_i+1,4) - kb_tab(T_i,4)
+kb = kb_tab(T_i,4) + Tdiff*dkb_T
+kfM = kf*M
+kbM = kb*M
+dq_M = kf*fp - kb*coi(6)
+tmp = kfM*coi(5)
+dwdr(3,3) = dwdr(3,3)-tmp
+dwdr(5,3) = dwdr(5,3)-tmp
+dwdr(6,3) = dwdr(6,3)+tmp
+tmp = kfM*coi(3)
+dwdr(3,5) = dwdr(3,5)-tmp
+dwdr(5,5) = dwdr(5,5)-tmp
+dwdr(6,5) = dwdr(6,5)+tmp
+tmp = -kbM+dq_M
+dwdr(3,6) = dwdr(3,6)-tmp
+dwdr(5,6) = dwdr(5,6)-tmp
+dwdr(6,6) = dwdr(6,6)+tmp
+dq_T = (dkf_T*fp - dkb_T*coi(6))*M
+dwdT(3) = dwdT(3)-dq_T
+dwdT(5) = dwdT(5)-dq_T
+dwdT(6) = dwdT(6)+dq_T
+! reac n. 5: 1.5 H2 + 0.75 O2 (+M) <=> 1.5 H2O (+M)
+fv(1) = pow_order(coi(1),1.5d0)
+fv(2) = pow_order(coi(2),0.75d0)
+fp = fv(1)*fv(2)
+bp = pow_order(coi(6),1.5d0)
+M=0.5d0*sum(coi(1:8))+coi(6)*3.5d0
+call f_k_troe_deriv(1,Tint,Tdiff,M,k,dk_M,dk_T)
+dq_M = dk_M(1)*fp - dk_M(2)*bp
+tmp = 0.5d0*dq_M
+row_tb(1) = row_tb(1)-1.5d0*tmp
+row_tb(2) = row_tb(2)-0.75d0*tmp
+row_tb(6) = row_tb(6)+1.5d0*tmp
+tmp = k(1)*dpow_order(coi(1),1.5d0)*fv(2)
+dwdr(1,1) = dwdr(1,1)-1.5d0*tmp
+dwdr(2,1) = dwdr(2,1)-0.75d0*tmp
+dwdr(6,1) = dwdr(6,1)+1.5d0*tmp
+tmp = k(1)*dpow_order(coi(2),0.75d0)*fv(1)
+dwdr(1,2) = dwdr(1,2)-1.5d0*tmp
+dwdr(2,2) = dwdr(2,2)-0.75d0*tmp
+dwdr(6,2) = dwdr(6,2)+1.5d0*tmp
+tmp = -k(2)*dpow_order(coi(6),1.5d0)+3.5d0*dq_M
+dwdr(1,6) = dwdr(1,6)-1.5d0*tmp
+dwdr(2,6) = dwdr(2,6)-0.75d0*tmp
+dwdr(6,6) = dwdr(6,6)+1.5d0*tmp
+dq_T = dk_T(1)*fp - dk_T(2)*bp
+dwdT(1) = dwdT(1)-1.5d0*dq_T
+dwdT(2) = dwdT(2)-0.75d0*dq_T
+dwdT(6) = dwdT(6)+1.5d0*dq_T
+! reac n. 6: H2O2 (+N2) => 2 OH (+N2)
+M=coi(8)*2.0d0
+call f_k_lindemann_deriv(1,Tint,Tdiff,M,k,dk_M,dk_T)
+dq_M = dk_M(1)*coi(7)
+tmp = k(1)
+dwdr(5,7) = dwdr(5,7)+2.0d0*tmp
+dwdr(7,7) = dwdr(7,7)-tmp
+tmp = 2.0d0*dq_M
+dwdr(5,8) = dwdr(5,8)+2.0d0*tmp
+dwdr(7,8) = dwdr(7,8)-tmp
+dq_T = dk_T(1)*coi(7)
+dwdT(5) = dwdT(5)+2.0d0*dq_T
+dwdT(7) = dwdT(7)-dq_T
+! reac n. 7: H2 + O2 <=> 2 OH
+fp = (coi(1))*(coi(2))
+call f_k_plog_deriv(1,Tint,Tdiff,temp,lnp,k,dk_lnp,dk_T)
+tmp = (dk_lnp(1)*fp - dk_lnp(2)*coi(5)*coi(5))*inv_ctot
+row_plog(1) = row_plog(1)-tmp
+row_plog(2) = row_plog(2)-tmp
+row_plog(5) = row_plog(5)+2.0d0*tmp
+tmp = k(1)*coi(2)
+dwdr(1,1) = dwdr(1,1)-tmp
+dwdr(2,1) = dwdr(2,1)-tmp
+dwdr(5,1) = dwdr(5,1)+2.0d0*tmp
+tmp = k(1)*coi(1)
+dwdr(1,2) = dwdr(1,2)-tmp
+dwdr(2,2) = dwdr(2,2)-tmp
+dwdr(5,2) = dwdr(5,2)+2.0d0*tmp
+tmp = -k(2)*2.0d0*coi(5)
+dwdr(1,5) = dwdr(1,5)-tmp
+dwdr(2,5) = dwdr(2,5)-tmp
+dwdr(5,5) = dwdr(5,5)+2.0d0*tmp
+dq_T = dk_T(1)*fp - dk_T(2)*coi(5)*coi(5)
+dwdT(1) = dwdT(1)-dq_T
+dwdT(2) = dwdT(2)-dq_T
+dwdT(5) = dwdT(5)+2.0d0*dq_T
+! reac n. 8: H2 + O2 <=> 2 OH
+fp = (coi(1))*(coi(2))
+call f_k_plog_deriv(2,Tint,Tdiff,temp,lnp,k,dk_lnp,dk_T)
+tmp = (dk_lnp(1)*fp - dk_lnp(2)*coi(5)*coi(5))*inv_ctot
+row_plog(1) = row_plog(1)-tmp
+row_plog(2) = row_plog(2)-tmp
+row_plog(5) = row_plog(5)+2.0d0*tmp
+tmp = k(1)*coi(2)
+dwdr(1,1) = dwdr(1,1)-tmp
+dwdr(2,1) = dwdr(2,1)-tmp
+dwdr(5,1) = dwdr(5,1)+2.0d0*tmp
+tmp = k(1)*coi(1)
+dwdr(1,2) = dwdr(1,2)-tmp
+dwdr(2,2) = dwdr(2,2)-tmp
+dwdr(5,2) = dwdr(5,2)+2.0d0*tmp
+tmp = -k(2)*2.0d0*coi(5)
+dwdr(1,5) = dwdr(1,5)-tmp
+dwdr(2,5) = dwdr(2,5)-tmp
+dwdr(5,5) = dwdr(5,5)+2.0d0*tmp
+dq_T = dk_T(1)*fp - dk_T(2)*coi(5)*coi(5)
+dwdT(1) = dwdT(1)-dq_T
+dwdT(2) = dwdT(2)-dq_T
+dwdT(5) = dwdT(5)+2.0d0*dq_T
+! reac n. 9: 2 OH <=> H2O2
+call f_k_plog_deriv(3,Tint,Tdiff,temp,lnp,k,dk_lnp,dk_T)
+tmp = (dk_lnp(1)*coi(5)*coi(5) - dk_lnp(2)*coi(7))*inv_ctot
+row_plog(5) = row_plog(5)-2.0d0*tmp
+row_plog(7) = row_plog(7)+tmp
+tmp = k(1)*2.0d0*coi(5)
+dwdr(5,5) = dwdr(5,5)-2.0d0*tmp
+dwdr(7,5) = dwdr(7,5)+tmp
+tmp = -k(2)
+dwdr(5,7) = dwdr(5,7)-2.0d0*tmp
+dwdr(7,7) = dwdr(7,7)+tmp
+dq_T = dk_T(1)*coi(5)*coi(5) - dk_T(2)*coi(7)
+dwdT(5) = dwdT(5)-2.0d0*dq_T
+dwdT(7) = dwdT(7)+dq_T
+! reac n. 10: 1.5 H2 + O2 => H2O + 0.5 H2O2
+fp = (coi(2))*(coi(7))
+call f_k_plog_deriv(4,Tint,Tdiff,temp,lnp,k,dk_lnp,dk_T)
+tmp = (dk_lnp(1)*fp)*inv_ctot
+row_plog(1) = row_plog(1)-1.5d0*tmp
+row_plog(2) = row_plog(2)-tmp
+row_plog(6) = row_plog(6)+tmp
+row_plog(7) = row_plog(7)+0.5d0*tmp
+tmp = k(1)*coi(7)
+dwdr(1,2) = dwdr(1,2)-1.5d0*tmp
+dwdr(2,2) = dwdr(2,2)-tmp
+dwdr(6,2) = dwdr(6,2)+tmp
+dwdr(7,2) = dwdr(7,2)+0.5d0*tmp
+tmp = k(1)*coi(2)
+dwdr(1,7) = dwdr(1,7)-1.5d0*tmp
+dwdr(2,7) = dwdr(2,7)-tmp
+dwdr(6,7) = dwdr(6,7)+tmp
+dwdr(7,7) = dwdr(7,7)+0.5d0*tmp
+dq_T = dk_T(1)*fp
+dwdT(1) = dwdT(1)-1.5d0*dq_T
+dwdT(2) = dwdT(2)-dq_T
+dwdT(6) = dwdT(6)+dq_T
+dwdT(7) = dwdT(7)+0.5d0*dq_T
+! reac n. 11: H2O + 0.5 H2O2 => 1.5 H2 + O2
+fv(1) = pow_order(coi(1),-1.5d0)
+fv(2) = coi(2)
+fv(3) = coi(6)
+fv(4) = pow_order(coi(7),1.5d0)
+fp = fv(1)*fv(2)*fv(3)*fv(4)
+call f_k_plog_deriv(5,Tint,Tdiff,temp,lnp,k,dk_lnp,dk_T)
+tmp = (dk_lnp(1)*fp)*inv_ctot
+row_plog(1) = row_plog(1)+1.5d0*tmp
+row_plog(2) = row_plog(2)+tmp
+row_plog(6) = row_plog(6)-tmp
+row_plog(7) = row_plog(7)-0.5d0*tmp
+tmp = k(1)*((dpow_order(coi(1),-1.5d0))*fv(2)*fv(3)*fv(4))
+dwdr(1,1) = dwdr(1,1)+1.5d0*tmp
+dwdr(2,1) = dwdr(2,1)+tmp
+dwdr(6,1) = dwdr(6,1)-tmp
+dwdr(7,1) = dwdr(7,1)-0.5d0*tmp
+tmp = k(1)*fv(1)*fv(3)*fv(4)
+dwdr(1,2) = dwdr(1,2)+1.5d0*tmp
+dwdr(2,2) = dwdr(2,2)+tmp
+dwdr(6,2) = dwdr(6,2)-tmp
+dwdr(7,2) = dwdr(7,2)-0.5d0*tmp
+tmp = k(1)*fv(1)*fv(2)*fv(4)
+dwdr(1,6) = dwdr(1,6)+1.5d0*tmp
+dwdr(2,6) = dwdr(2,6)+tmp
+dwdr(6,6) = dwdr(6,6)-tmp
+dwdr(7,6) = dwdr(7,6)-0.5d0*tmp
+tmp = k(1)*dpow_order(coi(7),1.5d0)*fv(1)*fv(2)*fv(3)
+dwdr(1,7) = dwdr(1,7)+1.5d0*tmp
+dwdr(2,7) = dwdr(2,7)+tmp
+dwdr(6,7) = dwdr(6,7)-tmp
+dwdr(7,7) = dwdr(7,7)-0.5d0*tmp
+dq_T = dk_T(1)*fp
+dwdT(1) = dwdT(1)+1.5d0*dq_T
+dwdT(2) = dwdT(2)+dq_T
+dwdT(6) = dwdT(6)-dq_T
+dwdT(7) = dwdT(7)-0.5d0*dq_T
+! reac n. 12: 0.001 H2 + 0.0005 O2 => 0.001 H2O
+fv(1) = pow_order(coi(1),0.001d0)
+fv(2) = pow_order(coi(2),0.00050000000000000001d0)
+fp = fv(1)*fv(2)
+dkf_T = kf_tab(T_i+1,5) - kf_tab(T_i,5)
+kf = kf_tab(T_i,5) + Tdiff*dkf_T
+tmp = kf*dpow_order(coi(1),0.001d0)*fv(2)
+dwdr(1,1) = dwdr(1,1)-0.001d0*tmp
+dwdr(2,1) = dwdr(2,1)-0.00050000000000000001d0*tmp
+dwdr(6,1) = dwdr(6,1)+0.001d0*tmp
+tmp = kf*dpow_order(coi(2),0.00050000000000000001d0)*fv(1)
+dwdr(1,2) = dwdr(1,2)-0.001d0*tmp
+dwdr(2,2) = dwdr(2,2)-0.00050000000000000001d0*tmp
+dwdr(6,2) = dwdr(6,2)+0.001d0*tmp
+dq_T = dkf_T*fp
+dwdT(1) = dwdT(1)-0.001d0*dq_T
+dwdT(2) = dwdT(2)-0.00050000000000000001d0*dq_T
+dwdT(6) = dwdT(6)+0.001d0*dq_T
+! Apply uniform third-body / PLOG contributions and molecular-weight scaling
+do j = 1, 8
+  inv_wm = 1.0d0 / Wm_tab(j)
+  do i = 1, 8
+    dwdr(i,j) = (dwdr(i,j) + row_tb(i) + row_plog(i))*(Wm_tab(i)*inv_wm)
+  enddo
+enddo
+if (ns > 8) then
+  do j = 9, ns
+    inv_wm = 1.0d0 / Wm_tab(j)
+    do i = 1, 8
+      dwdr(i,j) = row_plog(i)*(Wm_tab(i)*inv_wm)
+    enddo
+  enddo
+endif
+do i = 1, 8
+  dwdT(i) = dwdT(i)*Wm_tab(i)
+enddo
+end subroutine ytf_mix_jac
 end module ytf_mix_mod

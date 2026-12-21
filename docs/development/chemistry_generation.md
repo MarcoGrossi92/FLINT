@@ -73,11 +73,13 @@ Additional features:
   ```bash
   python3 utils/YTF.py <mech>
   python3 utils/YTF.py path/to/mech.yaml -o path/to/out.f90 --name my_mech
+  python3 utils/YTF.py path/to/mech.yaml -o path/to/out.f90 --name my_mech --jacobian
   ```
 
 **Output**
 
 * Fortran source file (`<mech>.f90` by default, or the `-o` / `--output` path).
+* With `--jacobian`, the module also contains `subroutine <mech>_jac(roi, temp, dwdr, dwdT)` matching the `chemjac_if` interface of `FLINT_Lib_Chemistry_wdot`. It evaluates the exact analytical derivatives $\partial\dot\omega_i/\partial\rho_j$ and $\partial\dot\omega_i/\partial T$ of `<mech>` (same rate tables and linear $T$ interpolation) across all supported reaction types: elementary Arrhenius, three-body with efficiencies, Troe (including the broadening factor $F(P_r, F_\text{cent})$) and Lindemann falloff, PLOG (including $\partial\ln k/\partial\ln p$ on all species and $T$), explicit orders via `dpow_order`, fractional stoichiometry, and irreversible reactions. For large mechanisms ($> 200$ reactions), the Jacobian is split into private module block subroutines to keep compiler optimization fast.
 
 ---
 
@@ -88,6 +90,13 @@ subroutine <mech>(roi, temp, omegadot)
   real(8), intent(inout) :: roi(ns)      ! species densities [kg/m^3]
   real(8), intent(in)    :: temp         ! temperature [K]
   real(8), intent(out)   :: omegadot(ns) ! species source terms [kg/m^3/s]
+end subroutine
+
+! Emitted when --jacobian is passed:
+subroutine <mech>_jac(roi, temp, dwdr, dwdT)
+  real(8), intent(in)  :: roi(ns), temp  ! species densities [kg/m^3], temperature [K]
+  real(8), intent(out) :: dwdr(ns, ns)   ! d omegadot_i / d rho_j [1/s]
+  real(8), intent(out) :: dwdT(ns)       ! d omegadot_i / d T [kg/(m^3 s K)]
 end subroutine
 ```
 

@@ -140,7 +140,7 @@ contains
 
     case default
       ! an external mechanism (database/external, module FLINT_Lib_Chemistry_external), else the general procedure
-      call external_mechanism(mad_world, hooked, chemistry_source)
+      call external_mechanism(mad_world, hooked, chemistry_source, chemistry_jacobian)
       if (.not. hooked) then
         write(*,*) "[WARNING] Explicit procedure for "//trim(mad_world)//" not found, defaulting to the general procedure"
         write(error_unit,'(A)') "[WARNING] FLINT Assign_Mechanism: explicit procedure for "//trim(mad_world)// &

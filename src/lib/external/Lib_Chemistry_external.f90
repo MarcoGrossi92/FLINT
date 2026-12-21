@@ -21,17 +21,31 @@ module FLINT_Lib_Chemistry_external
     real(8), intent(out) :: omegadot(ns)
   end subroutine source_if
   end interface
+
+  !> The interface of chemistry_jacobian (FLINT_Lib_Chemistry_wdot)
+  abstract interface
+  subroutine jac_if(roi, temp, dwdr, dwdT)
+    use FLINT_Lib_Thermodynamic, only: ns
+    implicit none
+    real(8), intent(in)  :: roi(ns), temp
+    real(8), intent(out) :: dwdr(ns,ns)
+    real(8), intent(out) :: dwdT(ns)
+  end subroutine jac_if
+  end interface
 contains
 
-  !> The routine of an external mechanism name; found = .false. (source null) for any other name.
-  subroutine external_mechanism(name, found, source)
+  !> The routine (and optional analytical Jacobian) of an external mechanism name;
+  !> found = .false. (source and jacobian null) for any other name.
+  subroutine external_mechanism(name, found, source, jacobian)
     implicit none
     character(*), intent(in) :: name
     logical, intent(out) :: found
     procedure(source_if), pointer, intent(out) :: source
+    procedure(jac_if), pointer, intent(out) :: jacobian
 
     found = .true.
     source => null()
+    jacobian => null()
     select case (name)
     case default
       found = .false.

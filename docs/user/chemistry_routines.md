@@ -170,11 +170,16 @@ convention); and `f_k_plog` clamps `p <= 0` to the lowest tabulated pressure lev
 
 ## Analytical Jacobian availability
 
-`chemistry_jacobian` (module `FLINT_Lib_Chemistry_wdot`) is a null pointer by default: only the
-`ONERA-7` (`ONERA_7_jac`) and `Frolov_nopressure` (`Frolov_nopressure_jac`) routines set it. For
-every other mechanism `set_analytical_jacobian(.true.)` prints `[JAC] analytical Jacobian
-requested but the active mechanism has none; falling back to finite differences` and the
-integrator builds the Jacobian by finite differences.
+`chemistry_jacobian` (module `FLINT_Lib_Chemistry_wdot`) is a null pointer by default: among the
+built-in routines, `ONERA-7` (`ONERA_7_jac`) and `Frolov_nopressure` (`Frolov_nopressure_jac`) set
+it; external mechanisms in `database/external/` whose `mechanism_contract.json` records a
+`"jacobian"` subroutine (for example generated with `utils/YTF.py --jacobian`) are hooked
+automatically through `FLINT_Lib_Chemistry_external::external_mechanism`. Calling
+`set_analytical_jacobian(.true.)` after `Assign_Mechanism` then sets `IJAC_chem = 1` (used by
+OSLO's Hairer solvers `H-radau5`, `H-rodas`, and `H-sdirk4`). For every mechanism without an
+analytical Jacobian, `set_analytical_jacobian(.true.)` prints `[JAC] analytical Jacobian
+requested but the active mechanism has none; falling back to finite differences` and leaves
+`IJAC_chem = 0`.
 
 ## Rate laws coded in the routines
 

@@ -116,13 +116,19 @@ def main():
         f.write(YTF_MIX_YAML.lstrip())
 
     gas = ct.Solution(yaml_path)
-    write_native_tables(gas, outdir, 1100, 1201, mech_name='ytf-mix')
+    write_native_tables(gas, outdir, 1100, 1201, mech_name='ytf-mix', include_thermo=True)
 
-    # Generate Fortran module with utils/YTF.py
+    # Generate Fortran modules with utils/YTF.py --jacobian
     f90_path = os.path.join(HERE, 'ytf_mix.f90')
     subprocess.check_call([
         sys.executable, os.path.join(ROOT, 'utils', 'YTF.py'),
-        yaml_path, '-o', f90_path, '--name', 'ytf_mix',
+        yaml_path, '-o', f90_path, '--name', 'ytf_mix', '--jacobian',
+    ])
+    coria_yaml = os.path.join(ROOT, 'database', 'CORIA', 'coria.yaml')
+    coria_f90 = os.path.join(HERE, 'coria_ytf.f90')
+    subprocess.check_call([
+        sys.executable, os.path.join(ROOT, 'utils', 'YTF.py'),
+        coria_yaml, '-o', coria_f90, '--name', 'coria_ytf', '--jacobian',
     ])
 
     X1 = {'H2': 0.15, 'O2': 0.10, 'H': 2e-3, 'O': 1e-3, 'OH': 3e-3, 'H2O': 0.12, 'H2O2': 5e-4, 'N2': 0.6235}

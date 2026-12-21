@@ -297,6 +297,28 @@ contains
     endif
   end function pow_order
 
+  !> Exact derivative d/dc of pow_order(c, o). Returns 0 wherever pow_order is
+  !> identically 0 by construction (c <= 0 with negative or non-integer o), and
+  !> avoids evaluating 0**(negative) under floating-point exception traps.
+  pure function dpow_order(c, o) result(dy)
+    implicit none
+    real(8), intent(in) :: c, o
+    real(8) :: dy
+    integer :: n
+    if (o == 0d0) then
+      dy = 0d0
+    else if (c <= 0d0 .and. o < 0d0) then
+      dy = 0d0
+    else if (o == dble(nint(o))) then
+      n = nint(o)
+      dy = dble(n) * ipow(c, n - 1)
+    else if (c <= 0d0) then
+      dy = 0d0
+    else
+      dy = o * (c**(o - 1d0))
+    endif
+  end function dpow_order
+
   !> x**n for the small integer exponents that reaction orders actually take.
   pure function ipow(x, n) result(y)
     implicit none

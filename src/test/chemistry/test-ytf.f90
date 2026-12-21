@@ -165,7 +165,7 @@ program test
   jerr = jac_rel_err(DFY_an, DFY_fd)
   write(*,'(A,ES9.2)') ' ytf-mix + trailing inert (PLOG pressure col) jac err = ', jerr
   call verdict('trailing inert row is zero and PLOG pressure column matches FD', &
-    all(DFY_an(ns, :) == 0d0) .and. jerr <= 1d-5)
+    maxval(abs(DFY_an(ns, :))) <= 0d0 .and. jerr <= 1d-5)
 
   ! Irreversibility check (on original ns0): poison reverse tables -> bit-identical wdot and Jacobian
   ns = ns0
@@ -187,9 +187,10 @@ program test
   kc_plog_tab(:, 5) = 1d-30
   call ytf_mix(roi, T + 0.37d0, w_poison)
   call ytf_mix_jac(roi, T + 0.37d0, dwdr_p, dwdT_p)
-  call verdict('irreversible reactions ignore poisoned reverse tables in wdot (bit-identical)', all(w_poison == w_ytf))
+  call verdict('irreversible reactions ignore poisoned reverse tables in wdot (bit-identical)', &
+    maxval(abs(w_poison - w_ytf)) <= 0d0)
   call verdict('irreversible reactions ignore poisoned reverse tables in jac (bit-identical)', &
-    all(dwdr_p == dwdr_0) .and. all(dwdT_p == dwdT_0))
+    maxval(abs(dwdr_p - dwdr_0)) <= 0d0 .and. maxval(abs(dwdT_p - dwdT_0)) <= 0d0)
 
   ! --------------------------------------------------------------------------
   ! 3. CORIA (database/CORIA: Arrhenius, three-body, Troe): Jacobian vs FD

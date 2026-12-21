@@ -498,11 +498,11 @@ contains
     real(8), intent(in) :: c, o
     real(8) :: dy
     integer :: n
-    if (o == 0d0) then
+    if (abs(o) <= 0d0) then
       dy = 0d0
     else if (c <= 0d0 .and. o < 0d0) then
       dy = 0d0
-    else if (o == dble(nint(o))) then
+    else if (abs(o - dble(nint(o))) <= 0d0) then
       n = nint(o)
       dy = dble(n) * ipow(c, n - 1)
     else if (c <= 0d0) then

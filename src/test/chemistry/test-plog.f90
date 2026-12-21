@@ -217,6 +217,14 @@ contains
     call write_bad('format 1', 'reactions 1', 'pressures 2', '1e5 1e6', 'temperatures 100 101', '100 0 1 2', '102 0 1 2', 'end reaction')
     call verdict('refusal: non-1-K step -> ios = 6', read_bad() == 6)
 
+    ! 10b. Fractional T outside 1e-8 K tolerance -> ios = 6
+    call write_bad('format 1', 'reactions 1', 'pressures 2', '1e5 1e6', 'temperatures 100 101', '100.4 0 1 2', '101 0 1 2', 'end reaction')
+    call verdict('refusal: fractional T = 100.4 K -> ios = 6', read_bad() == 6)
+
+    ! 10c. Fractional T within 1e-8 K tolerance -> ios = 0
+    call write_bad('format 1', 'reactions 1', 'pressures 2', '1e5 1e6', 'temperatures 100 101', '100.0000000001 0 1 2', '101 0 1 2', 'end reaction')
+    call verdict('acceptance: T = 100.0000000001 K within 1e-8 -> ios = 0', read_bad() == 0)
+
     ! 11. T grid mismatch with chemistry-Arrhenius.dat -> ios = 6
     deallocate(wm_tab, Ri_tab, species_names)
     ns = 8

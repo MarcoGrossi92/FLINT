@@ -560,9 +560,9 @@ contains
             call say_err(trim(line))
             close(unitfile); ios = 6; return
           endif
-          if (nint(Trow) /= Tt) then
-            write(line,'(A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
-              ' is not on the 1 K grid ', Ti1, '..', Ti2, ' K: row T must be the rate at T kelvin'
+          if (abs(Trow - dble(Tt)) > 1d-8) then
+            write(line,'(A,I0,A,G0,A,I0,A,I0,A,I0,A)') '[ERROR] FLINT read_chemistry: chemistry-Plog.dat reaction ', i, &
+              ' row has T = ', Trow, ' K, expected ', Tt, ' K (1 K grid ', Ti1, '..', Ti2, ' K)'
             call say_err(trim(line))
             close(unitfile); ios = 6; return
           endif

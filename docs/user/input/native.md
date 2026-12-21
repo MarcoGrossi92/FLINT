@@ -370,7 +370,7 @@ This file provides the **pre-computed** Troe parameters to avoid runtime calcula
 
 **Purpose:** Pre-computed forward rate coefficients $k_f(T, p_k)$ and equilibrium constants $K_c(T)$ for `pressure-dependent-Arrhenius` (PLOG) reactions. Optional — required only when `chemistry-info.txt` lists at least one `pressure-dependent-Arrhenius` reaction.
 
-**Format:** Plain text (`format 1`, following the same convention as `pyrolysis.dat`), allowing each PLOG reaction to have its own number of pressure levels $n_p$. Blank lines and `#` comments are skipped in header sections.
+**Format:** Plain text (`format 1`, following the same convention as `pyrolysis.dat`), allowing each PLOG reaction to have its own number of pressure levels $n_p$. Blank lines and `#` comments (full-line or trailing) are skipped throughout the file — in headers, before/between/after the pressure values, and inside the `data` section. Numeric tokens are whitespace-separated (spaces or tabs); Fortran list-directed punctuation (`,`, `/`, `*`) is refused (`ios = 4`).
 
 ```
 format 1
@@ -387,8 +387,8 @@ end reaction
 
 - `reactions <nrc_plog>`: must match the number of `pressure-dependent-Arrhenius` reactions in `chemistry-info.txt` (`ios = 4` otherwise).
 - `reaction <ir_plog>`: 1-based index among the PLOG reactions, in the order they appear in `chemistry-info.txt`.
-- `pressures <np>` (`np >= 1`): pressures in **Pa**, finite, positive, and **strictly ascending** (`ios = 5` otherwise). Duplicate-pressure Arrhenius entries in the source YAML (including negative pre-exponential factors $A$) are summed by the table writer into a single $k_k(T)$ column; a negative sum is invalid (`ios = 5` if present in the file).
-- `temperatures <T1> <T2>`: integer 1 K grid shared by all reactions and matching `chemistry-Arrhenius.dat` (or covering `thermo.dat` when `nrc_arrh == 0`); every data row is checked against `T = T1, T1+1, ..., T2` (`ios = 6`).
+- `pressures <np>` (`np >= 1`): pressures in **Pa**, finite, positive, and **strictly ascending** (`ios = 5` otherwise). The `np` values may run over one or more lines (skipping blank lines and `#` comments); lists with fewer or more than `np` values are refused (`ios = 4`). Duplicate-pressure Arrhenius entries in the source YAML (including negative pre-exponential factors $A$) are summed by the table writer into a single $k_k(T)$ column; a negative sum is invalid (`ios = 5` if present in the file).
+- `temperatures <T1> <T2>`: integer 1 K grid shared by all reactions and matching `chemistry-Arrhenius.dat` (or covering `thermo.dat` when `nrc_arrh == 0`). Each `data` row must occupy one line with exactly `np + 2` whitespace-separated values (`T`, `k_c`, `k_1 ... k_np`; fewer or extra values are refused at that temperature with `ios = 4`), and every row's temperature must match `T = T1, T1+1, ..., T2` within `1e-8` K (`|T_row - T| <= 1e-8`, refused with `ios = 6` otherwise).
 - `k_c`: equilibrium constant in concentration units; **`k_c <= 0` marks an irreversible reaction** ($k_b = 0$), matching `chemistry-Troe.dat` and `chemistry-Lindemann.dat`.
 - `k_1 ... k_np`: summed forward rate coefficients in Cantera SI/kmol units. Values must be finite and $\ge 0$ (`ios = 5`). At load time FLINT stores $\ln(\max(k_k, 10^{-300}))$, matching Cantera 3.x's underflow floor.
 

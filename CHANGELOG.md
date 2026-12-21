@@ -13,12 +13,14 @@ a major, a minor and a patch release of FLINT may change.
 
 - Support for `pressure-dependent-Arrhenius` (PLOG) reactions in the chemistry loader, `f_k_plog`
   (`FLINT_Lib_Chemistry_falloff`), and the `general` procedure: plain-text `chemistry-Plog.dat`
-  (`format 1`, matching `pyrolysis.dat`, allowing a variable number of pressure levels per reaction),
-  strict 1 K grid and value checks (`ios = 3..6`), Cantera 3.x logarithmic interpolation in
-  `ln p` using ideal-gas pressure `p = Runiv * T * sum(coi)`, endpoint clamping (including `np = 1`
-  and `p <= 0`), `1e-300` underflow floor, and `kc <= 0` for irreversible reactions. Mechanisms
-  with no Arrhenius-type reactions (`nrc_arrh == 0`) no longer require `chemistry-Arrhenius.dat`.
-  Test `chemistry/plog` (quick) with generator `test/chemistry/plog/make_plog.py`.
+  (`format 1`, matching `pyrolysis.dat`, allowing a variable number of pressure levels per reaction,
+  multi-line pressure lists, and blank lines/`#` comments in both headers and `data`), strict 1 K
+  grid (`|T_row - T| <= 1e-8` K), exact per-line column-count, and value checks (`ios = 3..6`),
+  Cantera 3.x logarithmic interpolation in `ln p` using ideal-gas pressure `p = Runiv * T * sum(coi)`,
+  endpoint clamping (including `np = 1` and `p <= 0`), `1e-300` underflow floor, and `kc <= 0` for
+  irreversible reactions. Mechanisms with no Arrhenius-type reactions (`nrc_arrh == 0`) no longer
+  require `chemistry-Arrhenius.dat`. Test `chemistry/plog` (quick) with generator
+  `test/chemistry/plog/make_plog.py`.
 - Explicit forward reaction orders (`Reaction orders` block of `chemistry-info.txt`) are now
   accepted on PLOG reactions in `read_chemistry` and evaluated in `general` via `pow_order`
   (including negative orders yielding zero rate at zero concentration, non-reactant orders, and

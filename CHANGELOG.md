@@ -46,6 +46,13 @@ a major, a minor and a patch release of FLINT may change.
   `pow_order`, compact `M`, irreversible reactions, and chunked `omegadot`.
 - `read_chemistry` parses `N.ro reactions` after `=` instead of a fixed `I4` field (removing the
   9999-reaction limit).
+- `rhs_native` and `jac_native` (`FLINT_Lib_Chemistry_rhs`) no longer clip negative partial
+  densities with `max(Z(1:ns), 0)` by default, matching Cantera and eliminating the $C^0$ kink at
+  zero that degraded finite-difference Jacobians and step-size control of stiff ODE solvers.
+  Set `clip_negative_concentrations = .true.` to restore the legacy clipping. For negative-value
+  safety, `f_F` now uses Cantera's `log10(max(Pr, 1e-300))` floor (continuous across `Pr = 0`),
+  `general` evaluates Troe/Lindemann concentration products via `pow_order`, and `Frolov` guards
+  `p <= 0`. Test `chemistry/rhs-clip` (quick).
 
 ## [2.1.1] - 2026-12-10
 

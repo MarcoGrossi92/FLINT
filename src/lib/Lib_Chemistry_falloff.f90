@@ -34,6 +34,10 @@ contains
 
     ! Reduced pressure
     Pr = k0 * coM / kinf
+    if (1d0 + Pr == 0d0) then
+      rate = 0d0
+      return
+    endif
 
     ! Forward rate
     rate(1) = kinf * ( Pr / (1d0+Pr) )
@@ -66,6 +70,10 @@ contains
 
     ! Reduced pressure
     Pr = k0 * coM / kinf
+    if (1d0 + Pr == 0d0) then
+      rate = 0d0
+      return
+    endif
 
     ! Forward rate
     rate(1) = kinf * ( Pr / (1d0+Pr) ) * f_F(Pr, Fcent)
@@ -148,23 +156,17 @@ contains
 
     real(8) :: logFcent, logPr, c, n, f1
 
-    ! Low-pressure limit: Pr = 0 when no third body is present (or k0 underflowed).
-    ! The rate kinf*Pr/(1+Pr)*F is then 0 whatever F; the limit of the Troe
-    ! factor for Pr -> 0 is Fcent**(1/(1+1/0.14**2)) = Fcent**0.0192 (0.96 for
-    ! Fcent = 0.1), so F = 1 is taken there instead of log10(0) = -Infinity
-    ! (NaN in F, SIGFPE under -ffpe-trap/-fpe0); the rate stays 0 either way.
-    if (Pr <= 0d0) then
-      F = 1d0
-      return
-    endif
     ! The Troe centre factor (1-a)exp(-T/T3)+a exp(-T/T1)+exp(-T2/T) is not positive
     ! for every published parameter set (a < 0 or a > 1, T1 or T3 < 0): e.g.
     ! C2H4 + H (+M) <=> C2H5 (+M) of AramcoMech 2.0/3.0 and FFCM-1 has F_cent <= 0
-    ! above 4871 K. Cantera takes log10(max(F_cent, 1e-300)) there (the rate becomes
-    ! negligible, it does not stop); the same convention is used here, so that the
-    ! tables give Cantera's rates. Bit-identical to log10(Fcent) for Fcent > 1e-300.
+    ! above 4871 K. Similarly, Pr can reach <= 0 when no third body is present or
+    ! when a specific-collider concentration becomes slightly negative during stiff
+    ! ODE integration. Following Cantera's TroeRate convention (SmallNumber = 1e-300),
+    ! both logarithms floor their arguments at 1e-300: this avoids log10(<=0) (NaN /
+    ! SIGFPE under -ffpe-trap/-fpe0) and keeps F continuous across Pr = 0 (at its
+    ! Pr -> 0+ limit Fcent**(1/(1+1/0.14**2))) instead of jumping to 1.
     logFcent = log10(max(Fcent, 1d-300))
-    logPr = log10(Pr)
+    logPr = log10(max(Pr, 1d-300))
 
     c = -0.4d0 - 0.67d0 * logFcent
     n = 0.75d0 - 1.27d0 * logFcent

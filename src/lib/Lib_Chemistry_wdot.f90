@@ -356,8 +356,8 @@ contains
       prod_fwd = 1.0d0
       prod_rev = 1.0d0
       do is = 1, ns
-        if (ni1_troe_tab(is, ir) /= 0) prod_fwd = prod_fwd * coi(is)**ni1_troe_tab(is, ir)
-        if (ni2_troe_tab(is, ir) /= 0) prod_rev = prod_rev * coi(is)**ni2_troe_tab(is, ir)
+        if (ni1_troe_tab(is, ir) /= 0d0) prod_fwd = prod_fwd * pow_order(coi(is), ni1_troe_tab(is, ir))
+        if (ni2_troe_tab(is, ir) /= 0d0) prod_rev = prod_rev * pow_order(coi(is), ni2_troe_tab(is, ir))
       enddo
       k = f_k_troe(ir,Tint,Tdiff,coM)
       rate_fwd = k(1) * prod_fwd
@@ -389,8 +389,8 @@ contains
       prod_fwd = 1.0d0
       prod_rev = 1.0d0
       do is = 1, ns
-        if (ni1_lind_tab(is, ir) /= 0) prod_fwd = prod_fwd * coi(is)**ni1_lind_tab(is, ir)
-        if (ni2_lind_tab(is, ir) /= 0) prod_rev = prod_rev * coi(is)**ni2_lind_tab(is, ir)
+        if (ni1_lind_tab(is, ir) /= 0d0) prod_fwd = prod_fwd * pow_order(coi(is), ni1_lind_tab(is, ir))
+        if (ni2_lind_tab(is, ir) /= 0d0) prod_rev = prod_rev * pow_order(coi(is), ni2_lind_tab(is, ir))
       enddo
       k = f_k_lindemann(ir,Tint,Tdiff,coM)
       rate_fwd = k(1) * prod_fwd

@@ -152,6 +152,22 @@ the tables; a wider rate table is accepted), so the second guard is a defence fo
 another path. The tables of `database/WD` start at 1 K with a 1 K step; every table of
 `database/external/TSR-Family/TSR-Rich-31` (thermo and rates) starts at 500 K.
 
+## Negative concentrations in `rhs_native` and `jac_native`
+
+By default (`clip_negative_concentrations = .false.`, module `FLINT_Lib_Chemistry_rhs`),
+`rhs_native` and `jac_native` evaluate `chemistry_source` and `chemistry_jacobian` on `Z(1:ns)`
+as passed by the ODE integrator, without clipping negative densities to zero (matching Cantera).
+Clipping `max(Z(1:ns), 0)` introduces a $C^0$ kink at $Z_i = 0$ that breaks finite-difference
+Jacobians and collapses step sizes of stiff integrators (`ros4`, `H-radau5`, `cvode`) when trace
+species oscillate slightly below zero. Set `clip_negative_concentrations = .true.` to restore the
+legacy clipping for comparison.
+
+All rate evaluations remain finite and FPE-safe for slightly negative concentrations: `pow_order`
+uses integer powers for integer exponents (smooth continuation across zero), `max(c, 0)**o` for
+non-integer positive exponents, and `0` for `c <= 0` with negative exponents; `f_F` (Troe
+broadening factor) floors `Pr` at `1e-300` inside `log10` (matching Cantera's `SmallNumber`
+convention); and `f_k_plog` clamps `p <= 0` to the lowest tabulated pressure level.
+
 ## Analytical Jacobian availability
 
 `chemistry_jacobian` (module `FLINT_Lib_Chemistry_wdot`) is a null pointer by default: only the

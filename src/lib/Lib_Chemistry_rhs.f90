@@ -12,6 +12,13 @@ module FLINT_Lib_Chemistry_rhs
   ! builds the Jacobian by finite differences and never touches it. Default 0, so
   ! behaviour is unchanged until a mechanism with a Jacobian opts in.
   integer :: IJAC_chem = 0
+  !> Policy for negative species partial densities in rhs_native and jac_native.
+  !> .false. (default, matching Cantera): pass Z(1:ns) directly to chemistry_source
+  !> and chemistry_jacobian without clipping to zero, avoiding the C^0 kink at
+  !> Z(i) = 0 that corrupts finite-difference Jacobians and collapses step sizes
+  !> of stiff ODE integrators when trace species oscillate around zero.
+  !> .true.: restore the legacy max(Z(1:ns), 0.d0) clipping for comparison.
+  logical :: clip_negative_concentrations = .false.
 # if defined(CANTERA)
   type(phase_t) :: gas
 # endif
@@ -56,7 +63,11 @@ contains
     T_frac = T - dble(T_idx)
    
     ! Vectorizable Loop
-    roi(1:ns) = max(Z(1:ns), 0.d0)
+    if (clip_negative_concentrations) then
+       roi(1:ns) = max(Z(1:ns), 0.d0)
+    else
+       roi(1:ns) = Z(1:ns)
+    end if
 
     droic = 0.d0
     call Chemistry_Source ( roi, T, droic )
@@ -123,7 +134,11 @@ contains
 
     T_idx  = idint(T)
     T_frac = T - dble(T_idx)
-    roi(1:ns) = max(Z(1:ns), 0.d0)
+    if (clip_negative_concentrations) then
+      roi(1:ns) = max(Z(1:ns), 0.d0)
+    else
+      roi(1:ns) = Z(1:ns)
+    end if
 
     ! 1) Species block: ∂omegadot/∂(roi,T) from the mechanism.
     !    Zeroed first, as rhs_native does for droic: a mechanism routine assigns

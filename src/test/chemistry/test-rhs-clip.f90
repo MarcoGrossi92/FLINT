@@ -61,7 +61,7 @@ program test
   Z0(nz) = 1500.5d0
 
   idx_probe = findloc(species_names, 'H', dim=1)
-  call verdict('probe species H starts at exactly 0', idx_probe > 0 .and. Z0(idx_probe) == 0d0)
+  call verdict('probe species H starts at exactly 0', idx_probe > 0 .and. abs(Z0(idx_probe)) <= 0d0)
 
   ! 1) Smooth continuation across zero on both compiled routine (Pelucchi) and general
   eps_z = 1.0d-14
@@ -113,7 +113,8 @@ program test
   clip_negative_concentrations = .true.
   call rhs_native(nz, 0d0, Z0, F0)
   call rhs_native(nz, 0d0, Zm, Fm)
-  call verdict('legacy clip_negative_concentrations=.true. gives F(-1e-14) == F(0)', all(Fm == F0))
+  call verdict('legacy clip_negative_concentrations=.true. gives F(-1e-14) == F(0)', &
+    maxval(abs(Fm - F0)) <= 0d0)
   clip_negative_concentrations = .false.
 
   ! 3) Stiff 0D batch reactor on a database mechanism (ZK, ros4): burnt gas with trace

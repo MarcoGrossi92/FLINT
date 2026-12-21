@@ -39,10 +39,10 @@ program test
   call verdict('Troe [M] = 0 (Pr = 0): rate == 0 and finite', all(rate == 0d0) .and. all(ieee_is_finite(rate)))
   ! Cantera's SmallNumber convention: log10(max(Pr, 1e-300)) keeps F continuous across Pr = 0
   call verdict('Troe Pr = 0: f_F matches Cantera 1e-300 floor (no log10(0))', &
-    ieee_is_finite(f_F(0d0, 0.6d0)) .and. f_F(0d0, 0.6d0) == f_F(1d-300, 0.6d0) .and. &
+    ieee_is_finite(f_F(0d0, 0.6d0)) .and. abs(f_F(0d0, 0.6d0) - f_F(1d-300, 0.6d0)) <= 0d0 .and. &
     f_F(0d0, 0.6d0) > 0d0 .and. f_F(0d0, 0.6d0) < 1d0)
   call verdict('Troe Pr < 0: f_F equals Pr = 0 floor and stays finite', &
-    ieee_is_finite(f_F(-1d-12, 0.6d0)) .and. f_F(-1d-12, 0.6d0) == f_F(0d0, 0.6d0))
+    ieee_is_finite(f_F(-1d-12, 0.6d0)) .and. abs(f_F(-1d-12, 0.6d0) - f_F(0d0, 0.6d0)) <= 0d0)
   rate = f_k_troe(1, Tint, Tdiff, -1d-12)
   call verdict('Troe [M] < 0 (slightly negative): finite smooth continuation (rate(1) < 0)', &
     all(ieee_is_finite(rate)) .and. rate(1) < 0d0)

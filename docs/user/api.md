@@ -256,13 +256,14 @@ Module `FLINT_Lib_Chemistry_rhs`. The state of an adiabatic constant-volume reac
 
 | Procedure | Description |
 |---|---|
-| `call rhs_native(nz, time, Z, F)` | `F = (omegadot(1:ns), dT/dt)`. Every `F` is −1 when `T` is NaN or out of the thermo or rate tables |
-| `call jac_native(nz, time, Z, DFY, LDFY, RPAR, IPAR)` | Analytical Jacobian of `rhs_native`, from `chemistry_jacobian` |
+| `call rhs_native(nz, time, Z, F)` | `F = (omegadot(1:ns), dT/dt)`. Evaluates concentrations unclipped by default (matching Cantera); set `clip_negative_concentrations = .true.` to restore legacy `max(Z(1:ns), 0)` clipping. Every `F` is −1 when `T` is NaN or out of the thermo or rate tables |
+| `call jac_native(nz, time, Z, DFY, LDFY, RPAR, IPAR)` | Analytical Jacobian of `rhs_native`, from `chemistry_jacobian` (honours `clip_negative_concentrations`) |
 | `call set_analytical_jacobian(flag)` | Sets `IJAC_chem` to 1, so that the ODE solver calls `jac_native`, when `flag` is true and the mechanism has an analytical Jacobian; otherwise 0 (finite differences, with a message if `flag` is true). Call it after `Assign_Mechanism` |
 | `call rhs_cantera(nz, time, Z, F)` | As `rhs_native`, with the rates of Cantera's phase `gas` (module variable; `USE_CANTERA` only) |
 
-The rate coefficients of the tables are read by `f_kf`, `f_kb` (module `FLINT_Lib_Chemistry_data`), `f_k_troe` and
-`f_k_lindemann` (module `FLINT_Lib_Chemistry_falloff`), which the mechanism routines call; see
+Module variable `clip_negative_concentrations` (`logical`, default `.false.`): when `.false.`, `rhs_native` and `jac_native` pass `Z(1:ns)` directly to `chemistry_source` and `chemistry_jacobian` without clipping negative partial densities to zero, avoiding the $C^0$ kink at $Z_i = 0$ that corrupts finite-difference Jacobians and collapses stiff ODE step sizes when trace species hover near zero. Set to `.true.` to compare against the legacy `max(Z(1:ns), 0)` behaviour.
+
+The rate coefficients of the tables are read by `f_kf`, `f_kb` (module `FLINT_Lib_Chemistry_data`), `f_k_troe`, `f_k_lindemann` and `f_k_plog` (module `FLINT_Lib_Chemistry_falloff`), which the mechanism routines call; see
 [Mechanism Routines](chemistry_routines.md).
 
 ---

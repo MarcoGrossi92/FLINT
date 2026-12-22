@@ -38,7 +38,11 @@ contains
     p = sum(roi * Ri_tab) * temp
 
     ! 2 H2 + O2 --> 2 H2O
-    prod1 = -0.5d0 * 8.d11 * ((p / 101325d0)**(-1.15d0)) * coi(3) **2 * coi(1) * exp(-10000d0/temp)
+    if (p > 0d0) then
+      prod1 = -0.5d0 * 8.d11 * ((p / 101325d0)**(-1.15d0)) * coi(3) **2 * coi(1) * exp(-10000d0/temp)
+    else
+      prod1 = 0d0
+    endif
 
     ! Chemical Source Terms
     omegadot = 0d0

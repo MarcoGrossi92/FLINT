@@ -109,7 +109,13 @@ The fingerprint is `{"M": [...], "reactions": {...}, "omegadot": {...}}`:
 A mechanism name that is not hooked in `Assign_Mechanism` selects the data-driven `general`
 procedure: FLINT prints `[WARNING] Explicit procedure for <name> not found, defaulting to the
 general procedure` on standard output **and** on the error unit (standard error), so that a
-solver log that captures only one of the two channels still records the fallback. Note that
+solver log that captures only one of the two channels still records the fallback. At load time,
+`read_chemistry` builds compressed-row sparse species lists (`sp_arrh`, `sp_troe`, `sp_lind`,
+`sp_plog` in `FLINT_Lib_Chemistry_data`, released by `free_chemistry_data`) containing only the
+species with non-zero forward orders, reverse stoichiometry, net stoichiometry, or non-baseline
+third-body efficiencies (evaluating third-body concentration as `tb_base * sum(coi)` plus sparse
+efficiency corrections, matching Cantera) so `general` scales with the number of active species per
+reaction rather than `ns`. Note that
 `general` applies the mass-action law with the real stoichiometric coefficients, as Cantera does
 (`H2 + 0.5 O2 <=> H2O`: forward `[H2] [O2]^0.5`; fractional products enter the reverse rate the same
 way); explicit yaml `orders:` reach it only through the `Reaction orders` block that ends
@@ -152,13 +158,34 @@ the tables; a wider rate table is accepted), so the second guard is a defence fo
 another path. The tables of `database/WD` start at 1 K with a 1 K step; every table of
 `database/external/TSR-Family/TSR-Rich-31` (thermo and rates) starts at 500 K.
 
+## Negative concentrations in `rhs_native` and `jac_native`
+
+By default (`clip_negative_concentrations = .false.`, module `FLINT_Lib_Chemistry_rhs`),
+`rhs_native` and `jac_native` evaluate `chemistry_source` and `chemistry_jacobian` on `Z(1:ns)`
+as passed by the ODE integrator, without clipping negative densities to zero (matching Cantera).
+Clipping `max(Z(1:ns), 0)` introduces a $C^0$ kink at $Z_i = 0$ that breaks finite-difference
+Jacobians and collapses step sizes of stiff integrators (`ros4`, `H-radau5`, `cvode`) when trace
+species oscillate slightly below zero. Set `clip_negative_concentrations = .true.` to restore the
+legacy clipping for comparison.
+
+All rate evaluations remain finite and FPE-safe for slightly negative concentrations: `pow_order`
+uses integer powers for integer exponents (smooth continuation across zero), `max(c, 0)**o` for
+non-integer positive exponents, and `0` for `c <= 0` with negative exponents; `f_F` (Troe
+broadening factor) floors `Pr` at `1e-300` inside `log10` (matching Cantera's `SmallNumber`
+convention); and `f_k_plog` clamps `p <= 0` to the lowest tabulated pressure level.
+
 ## Analytical Jacobian availability
 
-`chemistry_jacobian` (module `FLINT_Lib_Chemistry_wdot`) is a null pointer by default: only the
-`ONERA-7` (`ONERA_7_jac`) and `Frolov_nopressure` (`Frolov_nopressure_jac`) routines set it. For
-every other mechanism `set_analytical_jacobian(.true.)` prints `[JAC] analytical Jacobian
-requested but the active mechanism has none; falling back to finite differences` and the
-integrator builds the Jacobian by finite differences.
+`chemistry_jacobian` (module `FLINT_Lib_Chemistry_wdot`) is a null pointer by default: among the
+built-in routines, `ONERA-7` (`ONERA_7_jac`) and `Frolov_nopressure` (`Frolov_nopressure_jac`) set
+it; external mechanisms in `database/external/` whose `mechanism_contract.json` records a
+`"jacobian"` subroutine (for example generated with `utils/YTF.py --jacobian`) are hooked
+automatically through `FLINT_Lib_Chemistry_external::external_mechanism`. Calling
+`set_analytical_jacobian(.true.)` after `Assign_Mechanism` then sets `IJAC_chem = 1` (used by
+OSLO's Hairer solvers `H-radau5`, `H-rodas`, and `H-sdirk4`). For every mechanism without an
+analytical Jacobian, `set_analytical_jacobian(.true.)` prints `[JAC] analytical Jacobian
+requested but the active mechanism has none; falling back to finite differences` and leaves
+`IJAC_chem = 0`.
 
 ## Rate laws coded in the routines
 

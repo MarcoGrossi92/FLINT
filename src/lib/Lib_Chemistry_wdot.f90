@@ -140,7 +140,7 @@ contains
 
     case default
       ! an external mechanism (database/external, module FLINT_Lib_Chemistry_external), else the general procedure
-      call external_mechanism(mad_world, hooked, chemistry_source)
+      call external_mechanism(mad_world, hooked, chemistry_source, chemistry_jacobian)
       if (.not. hooked) then
         write(*,*) "[WARNING] Explicit procedure for "//trim(mad_world)//" not found, defaulting to the general procedure"
         write(error_unit,'(A)') "[WARNING] FLINT Assign_Mechanism: explicit procedure for "//trim(mad_world)// &
@@ -271,171 +271,261 @@ contains
       "' is not one of 1/true/yes/on or 0/false/no/off: ignored"
   end function strict_mechanism
 
-  ! General mechanism
+  ! General mechanism (sparse reaction-species lists built by read_chemistry)
   subroutine general(roi,temp,omegadot)
     use FLINT_Lib_Thermodynamic
     use FLINT_Lib_Chemistry_data
     use FLINT_Lib_Chemistry_falloff
     implicit none
     real(8), intent(inout) :: roi(ns)
-    real(8), intent(in) :: temp 
+    real(8), intent(in) :: temp
     real(8), intent(out) :: omegadot(ns)
     ! Local
-    integer :: is, T_i, Tint(2)
-    real(8) :: coi(ns), Tdiff
-    real(8) :: prod_fwd, prod_rev, deltani, k(2)
+    integer :: is, ir, idx, T_i, Tint(2)
+    real(8) :: coi(ns), Tdiff, ctot, c
+    real(8) :: prod_fwd, prod_rev, k(2), kf, kb
     real(8) :: rate_fwd, rate_rev, net_rate, coM
     real(8) :: pres, lnp
-    integer :: ir
 
+    ctot = 0.d0
     do is = 1, ns
-      coi(is) = roi(is)/Wm_tab(is)  ! kmol/m^3
+      c = roi(is) / Wm_tab(is)  ! kmol/m^3
+      coi(is) = c
+      ctot = ctot + c
     enddo
 
     T_i = int(temp)
-    Tdiff  = temp-T_i
+    Tdiff  = temp - T_i
     Tint(1) = T_i
     Tint(2) = T_i + 1
 
-    ! Initialize mass source terms
+    ! Accumulate molar production rates [kmol/(m^3 s)]; scale by Wm_tab once at the end
     omegadot(:) = 0.d0
 
     ! Loop over Arrhenius reactions
     do ir = 1, nrc_arrh
-
-      ! Compute third-body effective concentration
-      if (ni1_arrh_tab(ns+1, ir)>0d0) then
-        coM = 0.d0
-        do is = 1, ns
-          coM = coM + coi(is) * epsch_arrh_tab(is, ir)
+      if (sp_arrh%has_tb(ir)) then
+        coM = sp_arrh%tb_base(ir) * ctot
+        do idx = sp_arrh%tb_ptr(ir), sp_arrh%tb_ptr(ir + 1) - 1
+          coM = coM + sp_arrh%tb_delta(idx) * coi(sp_arrh%tb_sp(idx))
         enddo
-      else 
+      else
         coM = 1.d0
       endif
 
-      ! Compute forward and reverse rate-of-progress: mass-action law with the real stoichiometric
-      ! coefficients (reactants forward, products reverse), as in Cantera; the explicit orders of
-      ! the optional block replace the reactant coefficients of the forward rate
       prod_fwd = 1.0d0
-      prod_rev = 1.0d0
-      do is = 1, ns
-        if (have_orders) then
-          ! explicit reaction orders (optional block of chemistry-info.txt, this contract)
-          if (ord_arrh_tab(is, ir) /= 0) prod_fwd = prod_fwd * pow_order(coi(is), ord_arrh_tab(is, ir))
-        else
-          if (ni1_arrh_tab(is, ir) /= 0) prod_fwd = prod_fwd * pow_order(coi(is), ni1_arrh_tab(is, ir))
-        endif
-        if (ni2_arrh_tab(is, ir) /= 0) prod_rev = prod_rev * pow_order(coi(is), ni2_arrh_tab(is, ir))
+      do idx = sp_arrh%fwd_ptr(ir), sp_arrh%fwd_ptr(ir + 1) - 1
+        c = coi(sp_arrh%fwd_sp(idx))
+        select case (sp_arrh%fwd_kind(idx))
+        case (1)
+          prod_fwd = prod_fwd * c
+        case (2)
+          prod_fwd = prod_fwd * (c * c)
+        case (3)
+          prod_fwd = prod_fwd * (c * c * c)
+        case default
+          prod_fwd = prod_fwd * pow_order(c, sp_arrh%fwd_ord(idx))
+        end select
       enddo
-      rate_fwd = f_kf(ir,Tint,Tdiff) * prod_fwd * coM
-      rate_rev = f_kb(ir,Tint,Tdiff) * prod_rev * coM
+
+      kf = f_kf(ir, Tint, Tdiff)
+      kb = f_kb(ir, Tint, Tdiff)
+      rate_fwd = kf * prod_fwd * coM
+      if (abs(kb) > 0d0) then
+        prod_rev = 1.0d0
+        do idx = sp_arrh%rev_ptr(ir), sp_arrh%rev_ptr(ir + 1) - 1
+          c = coi(sp_arrh%rev_sp(idx))
+          select case (sp_arrh%rev_kind(idx))
+          case (1)
+            prod_rev = prod_rev * c
+          case (2)
+            prod_rev = prod_rev * (c * c)
+          case (3)
+            prod_rev = prod_rev * (c * c * c)
+          case default
+            prod_rev = prod_rev * pow_order(c, sp_arrh%rev_ord(idx))
+          end select
+        enddo
+        rate_rev = kb * prod_rev * coM
+      else
+        rate_rev = 0.0d0
+      endif
       net_rate = rate_fwd - rate_rev
 
-      ! Sum up net production rate for each species
-      do is = 1, ns
-        deltani = ni2_arrh_tab(is, ir) - ni1_arrh_tab(is, ir)
-        omegadot(is) = omegadot(is) + Wm_tab(is) * deltani * net_rate
+      do idx = sp_arrh%net_ptr(ir), sp_arrh%net_ptr(ir + 1) - 1
+        is = sp_arrh%net_sp(idx)
+        omegadot(is) = omegadot(is) + sp_arrh%net_dnu(idx) * net_rate
       enddo
-
     enddo
 
     ! Loop over falloff-Troe reactions
     do ir = 1, nrc_troe
-
-      ! Compute third-body effective concentration
-      if (ni1_troe_tab(ns+1, ir)>0d0) then
-        coM = 0.d0
-        do is = 1, ns
-          coM = coM + coi(is) * epsch_troe_tab(is, ir)
+      if (sp_troe%has_tb(ir)) then
+        coM = sp_troe%tb_base(ir) * ctot
+        do idx = sp_troe%tb_ptr(ir), sp_troe%tb_ptr(ir + 1) - 1
+          coM = coM + sp_troe%tb_delta(idx) * coi(sp_troe%tb_sp(idx))
         enddo
-      else 
+      else
         coM = 1.d0
       endif
 
-      ! Compute forward and reverse rate-of-progress
+      k = f_k_troe(ir, Tint, Tdiff, coM)
       prod_fwd = 1.0d0
-      prod_rev = 1.0d0
-      do is = 1, ns
-        if (ni1_troe_tab(is, ir) /= 0) prod_fwd = prod_fwd * coi(is)**ni1_troe_tab(is, ir)
-        if (ni2_troe_tab(is, ir) /= 0) prod_rev = prod_rev * coi(is)**ni2_troe_tab(is, ir)
+      do idx = sp_troe%fwd_ptr(ir), sp_troe%fwd_ptr(ir + 1) - 1
+        c = coi(sp_troe%fwd_sp(idx))
+        select case (sp_troe%fwd_kind(idx))
+        case (1)
+          prod_fwd = prod_fwd * c
+        case (2)
+          prod_fwd = prod_fwd * (c * c)
+        case (3)
+          prod_fwd = prod_fwd * (c * c * c)
+        case default
+          prod_fwd = prod_fwd * pow_order(c, sp_troe%fwd_ord(idx))
+        end select
       enddo
-      k = f_k_troe(ir,Tint,Tdiff,coM)
       rate_fwd = k(1) * prod_fwd
-      rate_rev = k(2) * prod_rev
+
+      if (abs(k(2)) > 0d0) then
+        prod_rev = 1.0d0
+        do idx = sp_troe%rev_ptr(ir), sp_troe%rev_ptr(ir + 1) - 1
+          c = coi(sp_troe%rev_sp(idx))
+          select case (sp_troe%rev_kind(idx))
+          case (1)
+            prod_rev = prod_rev * c
+          case (2)
+            prod_rev = prod_rev * (c * c)
+          case (3)
+            prod_rev = prod_rev * (c * c * c)
+          case default
+            prod_rev = prod_rev * pow_order(c, sp_troe%rev_ord(idx))
+          end select
+        enddo
+        rate_rev = k(2) * prod_rev
+      else
+        rate_rev = 0.0d0
+      endif
       net_rate = rate_fwd - rate_rev
 
-      ! Sum up net production rate for each species
-      do is = 1, ns
-        deltani = ni2_troe_tab(is, ir) - ni1_troe_tab(is, ir)
-        omegadot(is) = omegadot(is) + Wm_tab(is) * deltani * net_rate
+      do idx = sp_troe%net_ptr(ir), sp_troe%net_ptr(ir + 1) - 1
+        is = sp_troe%net_sp(idx)
+        omegadot(is) = omegadot(is) + sp_troe%net_dnu(idx) * net_rate
       enddo
-
     enddo
 
     ! Loop over falloff-Lindemann reactions
     do ir = 1, nrc_lindemann
-
-      ! Compute third-body effective concentration
-      if (ni1_lind_tab(ns+1, ir)>0d0) then
-        coM = 0.d0
-        do is = 1, ns
-          coM = coM + coi(is) * epsch_lind_tab(is, ir)
+      if (sp_lind%has_tb(ir)) then
+        coM = sp_lind%tb_base(ir) * ctot
+        do idx = sp_lind%tb_ptr(ir), sp_lind%tb_ptr(ir + 1) - 1
+          coM = coM + sp_lind%tb_delta(idx) * coi(sp_lind%tb_sp(idx))
         enddo
-      else 
+      else
         coM = 1.d0
       endif
 
-      ! Compute forward and reverse rate-of-progress
+      k = f_k_lindemann(ir, Tint, Tdiff, coM)
       prod_fwd = 1.0d0
-      prod_rev = 1.0d0
-      do is = 1, ns
-        if (ni1_lind_tab(is, ir) /= 0) prod_fwd = prod_fwd * coi(is)**ni1_lind_tab(is, ir)
-        if (ni2_lind_tab(is, ir) /= 0) prod_rev = prod_rev * coi(is)**ni2_lind_tab(is, ir)
+      do idx = sp_lind%fwd_ptr(ir), sp_lind%fwd_ptr(ir + 1) - 1
+        c = coi(sp_lind%fwd_sp(idx))
+        select case (sp_lind%fwd_kind(idx))
+        case (1)
+          prod_fwd = prod_fwd * c
+        case (2)
+          prod_fwd = prod_fwd * (c * c)
+        case (3)
+          prod_fwd = prod_fwd * (c * c * c)
+        case default
+          prod_fwd = prod_fwd * pow_order(c, sp_lind%fwd_ord(idx))
+        end select
       enddo
-      k = f_k_lindemann(ir,Tint,Tdiff,coM)
       rate_fwd = k(1) * prod_fwd
-      rate_rev = k(2) * prod_rev
+
+      if (abs(k(2)) > 0d0) then
+        prod_rev = 1.0d0
+        do idx = sp_lind%rev_ptr(ir), sp_lind%rev_ptr(ir + 1) - 1
+          c = coi(sp_lind%rev_sp(idx))
+          select case (sp_lind%rev_kind(idx))
+          case (1)
+            prod_rev = prod_rev * c
+          case (2)
+            prod_rev = prod_rev * (c * c)
+          case (3)
+            prod_rev = prod_rev * (c * c * c)
+          case default
+            prod_rev = prod_rev * pow_order(c, sp_lind%rev_ord(idx))
+          end select
+        enddo
+        rate_rev = k(2) * prod_rev
+      else
+        rate_rev = 0.0d0
+      endif
       net_rate = rate_fwd - rate_rev
 
-      ! Sum up net production rate for each species
-      do is = 1, ns
-        deltani = ni2_lind_tab(is, ir) - ni1_lind_tab(is, ir)
-        omegadot(is) = omegadot(is) + Wm_tab(is) * deltani * net_rate
+      do idx = sp_lind%net_ptr(ir), sp_lind%net_ptr(ir + 1) - 1
+        is = sp_lind%net_sp(idx)
+        omegadot(is) = omegadot(is) + sp_lind%net_dnu(idx) * net_rate
       enddo
-
     enddo
 
     ! Loop over pressure-dependent Arrhenius (PLOG) reactions
     if (nrc_plog > 0) then
       ! Ideal-gas pressure from molar concentrations [kmol/m^3] and temperature [K] -> [Pa]
-      pres = sum(coi(1:ns)) * Runiv * temp
+      pres = ctot * Runiv * temp
       if (pres > 0d0) then
         lnp = log(pres)
       else
         lnp = -huge(1d0)
       endif
       do ir = 1, nrc_plog
-        prod_fwd = 1.0d0
-        prod_rev = 1.0d0
-        do is = 1, ns
-          if (have_orders) then
-            if (ord_plog_tab(is, ir) /= 0d0) prod_fwd = prod_fwd * pow_order(coi(is), ord_plog_tab(is, ir))
-          else
-            if (ni1_plog_tab(is, ir) /= 0d0) prod_fwd = prod_fwd * pow_order(coi(is), ni1_plog_tab(is, ir))
-          endif
-          if (ni2_plog_tab(is, ir) /= 0d0) prod_rev = prod_rev * pow_order(coi(is), ni2_plog_tab(is, ir))
-        enddo
         k = f_k_plog(ir, Tint, Tdiff, lnp)
+        prod_fwd = 1.0d0
+        do idx = sp_plog%fwd_ptr(ir), sp_plog%fwd_ptr(ir + 1) - 1
+          c = coi(sp_plog%fwd_sp(idx))
+          select case (sp_plog%fwd_kind(idx))
+          case (1)
+            prod_fwd = prod_fwd * c
+          case (2)
+            prod_fwd = prod_fwd * (c * c)
+          case (3)
+            prod_fwd = prod_fwd * (c * c * c)
+          case default
+            prod_fwd = prod_fwd * pow_order(c, sp_plog%fwd_ord(idx))
+          end select
+        enddo
         rate_fwd = k(1) * prod_fwd
-        rate_rev = k(2) * prod_rev
+
+        if (abs(k(2)) > 0d0) then
+          prod_rev = 1.0d0
+          do idx = sp_plog%rev_ptr(ir), sp_plog%rev_ptr(ir + 1) - 1
+            c = coi(sp_plog%rev_sp(idx))
+            select case (sp_plog%rev_kind(idx))
+            case (1)
+              prod_rev = prod_rev * c
+            case (2)
+              prod_rev = prod_rev * (c * c)
+            case (3)
+              prod_rev = prod_rev * (c * c * c)
+            case default
+              prod_rev = prod_rev * pow_order(c, sp_plog%rev_ord(idx))
+            end select
+          enddo
+          rate_rev = k(2) * prod_rev
+        else
+          rate_rev = 0.0d0
+        endif
         net_rate = rate_fwd - rate_rev
 
-        do is = 1, ns
-          deltani = ni2_plog_tab(is, ir) - ni1_plog_tab(is, ir)
-          omegadot(is) = omegadot(is) + Wm_tab(is) * deltani * net_rate
+        do idx = sp_plog%net_ptr(ir), sp_plog%net_ptr(ir + 1) - 1
+          is = sp_plog%net_sp(idx)
+          omegadot(is) = omegadot(is) + sp_plog%net_dnu(idx) * net_rate
         enddo
       enddo
     endif
+
+    do is = 1, ns
+      omegadot(is) = omegadot(is) * Wm_tab(is)
+    enddo
 
   end subroutine general
 

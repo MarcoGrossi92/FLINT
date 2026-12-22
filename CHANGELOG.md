@@ -29,8 +29,20 @@ a major, a minor and a patch release of FLINT may change.
 - `pow_order` and `ipow` moved to `FLINT_Lib_Chemistry_data` (re-exported by
   `FLINT_Lib_Chemistry_wdot`) so compiled mechanism routines can call `pow_order` without circular
   dependencies.
-- Test `chemistry/ytf` (quick) verifying `utils/YTF.py`-generated subroutines against both
-  `general` and Cantera 3.x (`test/chemistry/ytf/make_ytf.py`).
+- Test `chemistry/ytf` (quick) verifying `utils/YTF.py`-generated subroutines and analytical
+  Jacobians against `general`, Cantera 3.x, `jac_native_fd`, and `H-radau5` (`IJAC = 1` vs `0`)
+  (`test/chemistry/ytf/make_ytf.py`).
+- `utils/YTF.py --jacobian` option generating an exact analytical Jacobian subroutine
+  `<name>_jac(roi, temp, dwdr, dwdT)` (`chemjac_if`) alongside `<name>`, covering elementary
+  Arrhenius, three-body with efficiencies, Troe and Lindemann falloff (including the Troe
+  broadening factor), PLOG (including $\partial\ln k/\partial\ln p$ on all species and $T$),
+  explicit reaction orders (`dpow_order` in `FLINT_Lib_Chemistry_data`), fractional stoichiometry,
+  and irreversible reactions, with exact derivative helpers (`f_k_troe_deriv`,
+  `f_k_lindemann_deriv`, `f_k_plog_deriv`, `f_F_deriv`) in `FLINT_Lib_Chemistry_falloff`.
+- External mechanisms (`FLINT_Lib_Chemistry_external::external_mechanism` and
+  `utils/mechanism_contract.py`) can now register an analytical Jacobian via the `"jacobian"`
+  contract field so `Assign_Mechanism` hooks `chemistry_jacobian` and
+  `set_analytical_jacobian(.true.)` sets `IJAC_chem = 1`.
 
 ### Changed
 
@@ -46,6 +58,20 @@ a major, a minor and a patch release of FLINT may change.
   `pow_order`, compact `M`, irreversible reactions, and chunked `omegadot`.
 - `read_chemistry` parses `N.ro reactions` after `=` instead of a fixed `I4` field (removing the
   9999-reaction limit).
+- `rhs_native` and `jac_native` (`FLINT_Lib_Chemistry_rhs`) no longer clip negative partial
+  densities with `max(Z(1:ns), 0)` by default, matching Cantera and eliminating the $C^0$ kink at
+  zero that degraded finite-difference Jacobians and step-size control of stiff ODE solvers.
+  Set `clip_negative_concentrations = .true.` to restore the legacy clipping. For negative-value
+  safety, `f_F` now uses Cantera's `log10(max(Pr, 1e-300))` floor (continuous across `Pr = 0`),
+  `general` evaluates Troe/Lindemann concentration products via `pow_order`, and `Frolov` guards
+  `p <= 0`. Test `chemistry/rhs-clip` (quick).
+- `general` (`FLINT_Lib_Chemistry_wdot`) now evaluates Arrhenius, Troe, Lindemann, and PLOG
+  reactions over compressed-row sparse species lists (`rxn_sparse_t`, built in `read_chemistry`
+  and released in `free_chemistry_data`) instead of scanning all `ns` species three times per
+  reaction, computing third-body concentrations from the total molar concentration plus sparse
+  non-baseline efficiency deltas (as in Cantera), skipping reverse products on irreversible steps,
+  and scaling by molecular weights once at the end. Results agree with the previous dense loop to
+  round-off (`<= 1e-15` relative difference). Test `chemistry/general-sparse` (quick).
 
 ### Fixed
 

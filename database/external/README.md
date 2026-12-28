@@ -11,7 +11,7 @@ One folder per family:
 ```
 database/external/<family>/
   <mechanism>/                     tables (phase.txt, thermo, chemistry-*, chemistry-info.txt) and Cantera file
-  FLINT/src/*.f90                  routines, as utils/YTF.py writes them (module <X>_mod, subroutine <X>)
+  FLINT/src/*.f90                  routines, as utils/yaml2flint.py writes them (module <X>_mod, subroutine <X>)
   FLINT/mechanism_contract.json    their records of the mechanism contract (format of
                                    src/lib/Lib_ChemMech/mechanism_contract.json)
 ```
@@ -30,6 +30,9 @@ python3 utils/mechanism_contract.py --check
 ```
 
 `-DFLINT_EXTERNAL_DIR=<path>` takes the families from another folder.
+
+`python3 utils/yaml2flint.py <mechanism>.yaml` writes the routine of a Cantera YAML mechanism and its record here, in the
+family `generated`, together with the input files of the mechanism.
 
 ## TSR mechanisms
 

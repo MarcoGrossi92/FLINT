@@ -3,7 +3,7 @@
 
 The JSON records, for every name hooked in Assign_Mechanism, what the compiled routine expects:
 the species slots (name + elemental composition) and the number of reactions per table type
-(Arrhenius, falloff-Troe, falloff-Lindemann). The generated module returns that record
+(Arrhenius, falloff-Troe, falloff-Lindemann, PLOG, falloff-SRI, Chebyshev). The generated module returns that record
 (mechanism_expectation) and compares it with the data loaded by read_idealgas_thermo /
 read_chemistry (check_mechanism_contract); Assign_Mechanism refuses a hooked name whose loaded
 data does not match. Run from the repository root:
@@ -28,6 +28,8 @@ into the build folder:
 --fingerprints and --check treat the records of the families too.
 """
 import json, os, sys, difflib, collections, glob
+# the table types of a record's nrc, in the order of nrc_r in the Fortran; the last three may be left out (0)
+CLASSES = ('arrhenius', 'troe', 'lindemann', 'plog', 'sri', 'chebyshev')
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = os.path.join(root, 'src', 'lib', 'Lib_ChemMech', 'mechanism_contract.json')
 dst = os.path.join(root, 'src', 'lib', 'Lib_Chemistry_contract.f90')
@@ -146,7 +148,7 @@ def expectation(L, routine_name, str_len, cases, fallback):
     L.append('    character(*), intent(in) :: name')
     L.append('    logical, intent(out) :: found, generated')
     L.append('    character(%s), intent(out) :: routine' % str_len)
-    L.append('    integer, intent(out) :: ns_r, nrc_r(4)   ! Arrhenius, falloff-Troe, falloff-Lindemann, PLOG')
+    L.append('    integer, intent(out) :: ns_r, nrc_r(6)   ! Arrhenius, falloff-Troe, falloff-Lindemann, PLOG, falloff-SRI, Chebyshev')
     L.append('    character(%s), allocatable, intent(out) :: sp_name(:), sp_comp(:)' % str_len)
     L.append('    real(8), allocatable, intent(out) :: sp_wm(:)   ! molecular weight of each slot [kg/kmol]')
     L.append('')
@@ -157,7 +159,7 @@ def expectation(L, routine_name, str_len, cases, fallback):
         assert sp is not None and len(sp) == c['ns'], name
         L.append('    case (%s)' % fstr(name))
         L.append('      routine = %s; generated = %s; ns_r = %d' % (fstr(c['routine']), '.true.' if c['kind'] == 'generated' else '.false.', c['ns']))
-        L.append('      nrc_r = [%d, %d, %d, %d]' % (c['nrc']['arrhenius'], c['nrc']['troe'], c['nrc']['lindemann'], c['nrc'].get('plog', 0)))
+        L.append('      nrc_r = [%s]' % ', '.join(str(c['nrc'].get(k, 0)) for k in CLASSES))
         L.append('      sp_name = [character(%s) :: &' % str_len)
         for i, sl in enumerate(sp):
             L.append('        %s%s' % (fstr(sl['name']), ', &' if i + 1 < len(sp) else ']'))
@@ -166,7 +168,7 @@ def expectation(L, routine_name, str_len, cases, fallback):
             L.append('        %s%s' % (fstr(canonical(sl['composition'])), ', &' if i + 1 < len(sp) else ']'))
         L.append('      sp_wm = [real(8) :: &')
         for i, sl in enumerate(sp):
-            L.append('        %.4fd0%s' % (molw(sl['composition']), ', &' if i + 1 < len(sp) else ']'))
+            L.append('        %.4fd0%s' % (sl['weight'] if 'weight' in sl else molw(sl['composition']), ', &' if i + 1 < len(sp) else ']'))
     L.append('    case default')
     L.extend(fallback)
     L.append('    end select')
@@ -236,7 +238,7 @@ L.append(r'''  !> Elemental composition as a string: element symbols in standard
   !> chemistry call); without it, an [ERROR] line and ok = .false.
   subroutine check_mechanism_contract(name, ok, loaded)
     use FLINT_Lib_Thermodynamic, only: ns, species_names, species_composition, elements_names, wm_tab
-    use FLINT_Lib_Chemistry_data, only: nrc_arrh, nrc_troe, nrc_lindemann, nrc_plog, rxn_type
+    use FLINT_Lib_Chemistry_data, only: nrc_arrh, nrc_troe, nrc_lindemann, nrc_plog, nrc_sri, nrc_cheb, rxn_type
     use iso_fortran_env, only: error_unit
     implicit none
     character(*), intent(in) :: name
@@ -248,7 +250,7 @@ L.append(r'''  !> Elemental composition as a string: element symbols in standard
     character(contract_str_len), allocatable :: sp_name(:), sp_comp(:), ld_comp(:)
     real(8), allocatable :: sp_wm(:)
     real(8), parameter :: wm_tol = 0.05d0   ! kg/kmol
-    integer :: ns_r, nrc_r(4), i, nbad, nrc_l(4)
+    integer :: ns_r, nrc_r(6), i, nbad, nrc_l(6)
 
     ok = .true.
     if (present(loaded)) loaded = .true.
@@ -295,7 +297,7 @@ L.append(r'''  !> Elemental composition as a string: element symbols in standard
       name_ok = (.not. need_name) .or. (trim(species_names(i)) == trim(sp_name(i)))
       if (.not. (comp_ok .and. name_ok)) nbad = nbad + 1
     enddo
-    nrc_l = [nrc_arrh, nrc_troe, nrc_lindemann, nrc_plog]
+    nrc_l = [nrc_arrh, nrc_troe, nrc_lindemann, nrc_plog, nrc_sri, nrc_cheb]
     if (any(nrc_l /= nrc_r)) nbad = nbad + 1
     if (nbad > 0) then
       ! the refusal and its two lists go to standard output AND to the error unit: a solver
@@ -314,11 +316,9 @@ L.append(r'''  !> Elemental composition as a string: element symbols in standard
         write(line,'(A,I0,A)') '    ', i, ' '//trim(species_names(i))//' ['//trim(ld_comp(i))//']'
         call say(line)
       enddo
-      write(line,'(A,4(I0,A))') '  expected reactions (Arrhenius, falloff-Troe, falloff-Lindemann, PLOG): ', &
-        nrc_r(1), ' ', nrc_r(2), ' ', nrc_r(3), ' ', nrc_r(4), ''
+      write(line,'(A,6(1X,I0))') '  expected reactions (Arrhenius, falloff-Troe, falloff-Lindemann, PLOG, falloff-SRI, Chebyshev):', nrc_r
       call say(line)
-      write(line,'(A,4(I0,A))') '  loaded   reactions (Arrhenius, falloff-Troe, falloff-Lindemann, PLOG): ', &
-        nrc_l(1), ' ', nrc_l(2), ' ', nrc_l(3), ' ', nrc_l(4), ''
+      write(line,'(A,6(1X,I0))') '  loaded   reactions (Arrhenius, falloff-Troe, falloff-Lindemann, PLOG, falloff-SRI, Chebyshev):', nrc_l
       call say(line)
       if (.not. have_comp) call say('  (no composition data loaded: slots compared by molecular weight,' // &
         ' tolerance 0.05 kg/kmol, and the loaded name must begin with the slot name)')
@@ -454,7 +454,7 @@ def external_module(cases, families):
 
 stub_text = None   # set below, after the imports of the fingerprint code (external_module uses re)
 # ------------------------------------------------------------------------------------------------
-# Reaction structure of the generated routines (format of utils/YTF.py: one '! reac n. <i>: <equation>'
+# Reaction structure of the generated routines (format of utils/yaml2flint.py: one '! reac n. <i>: <equation>'
 # comment per reaction), read from the sources of src/lib: per reaction the rate table (class and index),
 # the concentration factors per slot of the forward and backward products, the use of the third body and
 # its efficiencies, and the stoichiometric rows of omegadot. It is recorded in the JSON as 'fingerprint'
@@ -558,7 +558,7 @@ def parse_generated(body):
         if m: R.setdefault(int(m.group(1)), {})['eq'] = m.group(2).strip(); curM = None; curk = None; continue
         m = re.match(r"M\s*=\s*(.*)", t)
         if m: curM = parse_M(m.group(1)); continue
-        m = re.match(r"k\s*=\s*f_k_(troe|lindemann|plog)\s*\(\s*(\d+)\s*,", t, re.I)
+        m = re.match(r"k\s*=\s*f_k_(troe|lindemann|plog|sri|chebyshev)\s*\(\s*(\d+)\s*,", t, re.I)
         if m: curk = [m.group(1).lower(), int(m.group(2))]; continue
         m = re.match(r"prod([fb])\((\d+)\)\s*=\s*(.*)", t)
         if m:
@@ -598,8 +598,8 @@ def parse_generated(body):
 
 zeroes = OrderedDict()   # case name -> the routine zeroes omegadot (computed by fingerprints())
 reads = OrderedDict()    # case name -> the routine reads the rate tables (computed by fingerprints())
-# a rate table is read through f_kf, f_kb, f_k_troe, f_k_lindemann, f_k_plog or directly (the arrays of Lib_Chemistry_data)
-RATE_TABLES = re.compile(r"\bf_k(?:f|b|_troe|_lindemann|_plog)\s*\(|\b(?:kf|kb|kinf_troe|k0_troe|kc_troe|fcent|kinf_lind|k0_lind|kc_lind|kc_plog)_tab\b|\bplog_rxn\b", re.I)
+# a rate table is read through f_kf, f_kb, f_k_troe, f_k_lindemann, f_k_plog, f_k_sri, f_k_chebyshev or directly (the arrays of Lib_Chemistry_data)
+RATE_TABLES = re.compile(r"\bf_k(?:f|b|_troe|_lindemann|_plog|_sri|_chebyshev)\s*\(|\b(?:kf|kb|kinf_troe|k0_troe|kc_troe|fcent|kinf_lind|k0_lind|kc_lind|kc_plog|kinf_sri|k0_sri|kc_sri|g_sri|d_sri|kc_cheb)_tab\b|\b(?:plog|cheb)_rxn\b", re.I)
 
 def fingerprints():
     """{case name: fingerprint} of the generated cases of the JSON files (FLINT's and the families'), computed from
@@ -628,12 +628,9 @@ def fingerprints():
             R, om = parse_generated(body)
         except ValueError as e:
             errors.append('case %s: %s' % (name, e)); continue
-        narr = len(set(r['f']['tab'][1] for r in R.values() if r['f']['tab'][0] == 'arrhenius'))
-        ntroe = len(set(tuple(r['f']['tab']) for r in R.values() if r['f']['tab'][0] == 'troe'))
-        nlind = len(set(tuple(r['f']['tab']) for r in R.values() if r['f']['tab'][0] == 'lindemann'))
-        nplog = len(set(tuple(r['f']['tab']) for r in R.values() if r['f']['tab'][0] == 'plog'))
-        if [narr, ntroe, nlind, nplog] != [c['nrc']['arrhenius'], c['nrc']['troe'], c['nrc']['lindemann'], c['nrc'].get('plog', 0)]:
-            errors.append('case %s: the routine reads %d/%d/%d/%d Arrhenius/Troe/Lindemann/PLOG tables, the JSON records %s' % (name, narr, ntroe, nlind, nplog, dict(c['nrc'])))
+        n_tab = Counter(tab for tab, _ in set(tuple(r['f']['tab']) for r in R.values()))
+        if any(n_tab[k] != c['nrc'].get(k, 0) for k in CLASSES):
+            errors.append('case %s: the routine reads the tables %s, the JSON records %s' % (name, dict(n_tab), dict(c['nrc'])))
         Mtab = []   # distinct third-body efficiency sets of the routine; the reactions refer to them by index
         for n in sorted(R):
             for side in ('f', 'b'):
@@ -688,7 +685,7 @@ if '--fingerprints' in sys.argv[1:]:
         case(name)['n_reactions'] = len(f['reactions'])
         case(name)['fingerprint'] = f
     for path, J in [(src, C)] + [(f, J) for _, f, J in FAMILIES]:
-        open(path, 'w').write(dump_contract(J))
+        write_if_changed(path, dump_contract(J))
         print('fingerprints written for %d generated cases into %s' % (sum(1 for n in fp if n in J['cases']), path))
     sys.exit(0)
 

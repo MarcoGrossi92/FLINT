@@ -1,348 +1,206 @@
-# Testing Infrastructure
+# Testing
 
-FLINT includes a suite of standalone Fortran programs used for:
+The tests are small Fortran programs that check FLINT against stored results, most of them from Cantera. You don't need
+Cantera to run them. They are compiled with the library, and CTest runs them.
 
-- Numerical verification
-- Cross-validation against Cantera
-- Performance benchmarking
-- Regression testing during development
+## Running the test suite
 
-They are compiled with the library (into `bin/test/`) and registered as CTest tests.
-
----
-
-## Testing Philosophy
-
-FLINT testing follows three principles:
-
-1. **Numerical consistency**  
-   Native routines and Cantera-interface ones must reproduce reference solutions within defined tolerances.
-
-2. **Backend consistency**  
-   Dedicated chemistry kernels, general routines, and optional Cantera interfaces must produce equivalent physical results.
-
-3. **Regression stability**  
-   Changes to the codebase must not alter validated results unexpectedly.
-
----
-
-## Organization
-
-The drivers are grouped in four areas. An area has the same name in the sources, in the data and in the tests:
-
-```
-src/test/<area>/test-<name>.f90    the driver, built as bin/test/test-<name>
-test/<area>/                       its fixtures and references (committed), its outputs (ignored by git)
-<area>/<name>                      the CTest test, run in test/<area>/
-```
-
-| Area | What it covers | Tests |
-|---|---|---|
-| `thermo` | real-fluid (p, h) tables; pyrolysis-gas tables; the ideal-gas Cantera benchmark `test-thermo-ideal` | `thermo-real`, `pyrolysis-gas` |
-| `chemistry` | rate tables, mechanism contract, rate laws against Cantera references | `tables`, `ranges`, `rhs-range`, `contract`, `inert`, `falloff`, `orders`, `orders-warn`, `stoich`, `andersen` |
-| `equilibrium` | the CEA solver against Cantera values | `CEA` |
-| `batch` | constant-volume reactor against Cantera references, one test per case | `WD`, `Troyes`, `Ecker`, `Cross`, `Smooke`, `CORIA`, `TSR-CDF-13`, `Pelucchi`, `ZK`, `TSR-GP-24`, `TSR-Rich-31`, `Gerlinger` |
-
-```
-src/test/
-  CMakeLists.txt            the drivers and the registration of every test with its labels
-  thermo/                   test-thermo-real, test-pyrolysis-gas, test-thermo-ideal
-  chemistry/                test-tables, test-ranges, test-rhs-range, test-contract, test-inert, test-falloff,
-                            test-orders, test-orders-warn, test-stoich, test-andersen, test-wdot
-  equilibrium/              test-CEA, test-equilCXX (Cantera C++, USE_CANTERA)
-  batch/                    test-batchF, test-batchCXX (Cantera C++, USE_CANTERA)
-test/
-  thermo/INPUT/             real-fluid tables
-  thermo/pyrolysis/         pyrolysis-gas tables, written by make_pyrolysis.py
-  chemistry/tables/ ranges/ orders/ stoich/ andersen/ inert/
-                            one fixture folder per topic, each with the make_*.py that wrote it
-  equilibrium/              reference/<mechanism>.dat (the Cantera sweeps), eq-verification.py
-  batch/                    cases.txt, reference/<case>.dat, element-standard-entropies.yaml,
-                            batch-verification.py, batch-performance.py
-```
-
-test-thermo-ideal and test-wdot are Cantera benchmarks without a verdict: they are built, they are not tests.
-
-### Labels
-
-Every test has two labels:
-
-* its **area**: `thermo`, `chemistry`, `equilibrium`, `batch`
-* its **tier**: `quick` (the subset the GitHub workflow runs, about 30 s) or `long` (the rest)
-
-Every test is `quick` except the batch cases Ecker, Cross, Smooke, CORIA, TSR-CDF-13, ZK and TSR-Rich-31
-(10-20 s each, most of it reading their text tables). The quick batch cases cover a global mechanism with
-orders (WD), tables in TecIO's `.szplt` (Troyes, TSR-GP-24), Troe (TSR-GP-24), Troe and Lindemann (Pelucchi)
-and H2/air (Gerlinger). The tier of a batch case is the `BATCH_QUICK` list of `src/test/CMakeLists.txt`.
-
----
-
-## Running the Test Suite
-
-From the build directory, after the build:
+From the build folder:
 
 ```bash
-ctest -j8                     # every test
-ctest -L quick                # what the GitHub workflow runs
+ctest -L quick                # the quick tests, about 30 s
+ctest -j8                     # all of them
 ctest -L chemistry            # one area
-ctest -L batch -LE long       # an area, quick tier only
 ctest -R batch/ZK -V          # one test, with its output
 ```
 
-Without `USE_TECIO`, the tests that read TecIO `.szplt` tables (batch Troyes, TSR-GP-24 and TSR-Rich-31) are
-disabled, and equilibrium/CEA skips its TSR-GP-24 sweep.
+Run the quick ones before every pull request; GitHub runs them too. Run them all after a change to the loaders, the
+thermodynamics or the kinetics.
 
-The TSR mechanisms are external mechanisms, in the private submodule `database/external/TSR-Family`. Without it,
-the batch cases TSR-CDF-13, TSR-GP-24 and TSR-Rich-31 are disabled and equilibrium/CEA skips its TSR-GP-24 sweep.
-The GitHub workflow checks out no submodule, so it runs none of them.
+Some tests are skipped or disabled depending on your build:
 
-A driver can also be run by hand from its area folder, for example:
+- Without TecIO, those that read binary tables: Troyes, TSR-GP-24 and TSR-Rich-31.
+- Without the private submodule `database/external/TSR-Family`, those of the TSR mechanisms.
 
-```bash
-cd test/chemistry && ../../bin/test/test-orders
-cd test/batch && ../../bin/test/test-batchF check ZK
-```
+## What is tested
 
-Each test reports:
+A test is called `<area>/<name>`. Its source is `src/test/<area>/test-<name>.f90` and its data are in `test/<area>/`. The comment at the
+top of each source file says exactly what it checks.
 
-* Key computed quantities
-* Reference values (if applicable)
-* Success/failure verdict (exit code 1 on failure)
-
----
-
-## Continuous Integration
-
-`.github/workflows/tests.yml` builds FLINT on Ubuntu (gfortran, `USE_TECIO=ON`, no Cantera, no SUNDIALS) and runs:
-
-* `ctest -L quick` on every pull request (changes to the documentation only are skipped): the commits of a branch are
-  tested through its pull request
-* on demand (Actions > Tests > Run workflow) the tests of a label regex: `quick`, `batch`, `.` for every test
-
-TecIO, built by ORION at configure time, is cached for each ORION release.
-
----
-
-## Areas
-
-### thermo
-
-```
-test-thermo-real  the (p, h) tables of test/thermo/INPUT: interpolation, and the inverse (p, T) -> h
-                  of ph2pT, whose round trip T -> h -> T must stay within 0.5 K (0.16 K now)
-test-pyrolysis-gas  the pyrolysis-gas tables of test/thermo/pyrolysis: a bilinear function given back by the
-                  interpolation (exactly at dyadic points, within 4e-15 elsewhere), the value at the nearest boundary
-                  point outside the table, one pressure, the condensed fraction, the mapping by name onto a solver
-                  list with other species and another order, a missing file (code 1) and eleven files refused
-                  with their codes 3-11
-```
-
-`test-thermo-ideal` (Cantera): specific heat of FLINT and of Cantera over 1..2000 K, times and relative difference.
-
-### chemistry
-
-The drivers need no Cantera; the fixtures are in `test/chemistry/<topic>/`, each written by the `make_*.py`
-next to it (run from the repository root):
-
-```
-test-tables     rate tables are indexed by temperature whatever their first row:
-                f_kf/f_kb return row T on database/WD and on the 100..400 K copy, and every
-                hand-written routine gives bit-identical omegadot with tables starting at 50, 100,
-                300 and 799 K (positive control: the assumed-shape accessor of FLINT <= 2223136);
-                the public comp_ch_tabT equals f_kf/f_kb on the 1 K, the 100..400 K and the
-                synthetic 100 K tables; the analytical Jacobians define their whole block with
-                species after the slots
-test-contract   the mechanism contract check of Assign_Mechanism (and, with python3 on the PATH, that
-                src/lib/Lib_Chemistry_contract.f90 is the output of utils/mechanism_contract.py):
-                routine order accepted, a hook before the tables checked at the first call,
-                swapped slots / wrong reaction count refused, appended inert species accepted,
-                calibrated species with the same composition accepted, name read whole; in child
-                processes: the strict fallback policy (FLINT_STRICT_MECHANISM) and the refusal channels
-test-falloff    the Troe/Lindemann rates where the tables vanish (Pr = 0, k_inf = 0 give a
-                zero rate, no NaN) and the k_c <= 0 convention for irreversible falloff
-test-ranges     the temperature-grid contract of the tables: falloff tables on the Arrhenius grid, transport
-                and diffusion tables on the thermo grid or starting below it (accepted, same values as on
-                the thermo grid) and starting above it (refused), rate tables that do not cover the thermo
-                grid (refusals), a rate table wider than the thermo grid (accepted, same rows as on the
-                thermo grid), rate tables with a later zone on another grid or an interior row missing
-                (refusals), a falloff-Troe table with a NaN F_cent (refused, also under -ffast-math),
-                thermo, transport and diffusion tables with an interior row missing (refusals), thermo and
-                transport tables with fewer zones than the species of phase.txt (refused, this call loads no table;
-                in a child process the [ERROR] line names the file and the species without a zone)
-test-inert      species appended after the slots of a compiled routine are inert on every path (direct
-                call, rhs_native, analytical Jacobian, jac_native) with sentinel-filled outputs
-test-rhs-range  rhs_native/jac_native bail out (F = -1, zero Jacobian) outside the RATE tables as
-                they do outside the thermo tables (test/chemistry/tables/WD-100K loaded on one grid, the
-                rate range then narrowed in memory: a defence for tables set by another path)
-test-orders     the general procedure with the 'Reaction orders' block reproduces Cantera's
-                rates for JLR-frassoldati (yaml orders) and, without it, Cantera's law of the stoichiometric
-                coefficients (the yaml orders removed), not the integer-rounded one of older versions;
-                the general procedure warns about a file without the block, not about a file with it;
-                a block with a negative row count is refused
-                (fixture test/chemistry/orders/JLR-frassoldati: tables of a table writer, references embedded)
-test-orders-warn the WARNING of the general procedure for a chemistry-info.txt without the 'Reaction
-                orders' block: none for a block with zero rows (same omegadot, bit for bit, as without the
-                block), one when the general procedure is selected before or after the tables are loaded,
-                none for a hooked name; once per load, on standard output and on the error unit (child
-                process). The files without the block are copies made at run time (orders/noblock from
-                test/chemistry/orders/JLR-frassoldati/chemistry-info-noblock.txt, orders/wd-noblock from database/WD):
-                every chemistry-info.txt of database/ and of the fixtures ends with the block (0 rows when
-                the mechanism has no orders), as a table writer writes it
-test-stoich     the general procedure reproduces Cantera's net production rates (to 1e-10 of the gross
-                rates) for fractional stoichiometric coefficients without orders: Arrhenius reactants and
-                products, three-body, Troe and Lindemann, 24-30 states each, and its net rates vanish at
-                Cantera's equilibrium composition; integer control 2 H2 + O2 <=> 2 H2O; general has no
-                analytical Jacobian (fixtures test/chemistry/stoich/<name> made by test/chemistry/stoich/make_stoich.py from
-                constructed yaml mechanisms, tables of a table writer from the yaml thermo, references
-                embedded)
-test-andersen   the WD-Andersen routine (step 3 with the Andersen orders [CO2] [H2O]^0.5 [O2]^-0.25)
-                reproduces Cantera's net production rates on the tables of a table writer (fixture
-                test/chemistry/andersen/WD-Andersen, references embedded), the zero rate at O2 = 0 and the
-                zero-concentration convention of Coronetti (H2 = 0: finite, no divide-by-zero)
-```
-
-`test-wdot` (Cantera): FLINT's and Cantera's net production rates over 100..2000 K for the mechanisms,
-written to `test/chemistry/wdot/<mechanism>/`.
-
-### equilibrium
-
-```
-test-CEA        equilibrium at constant internal energy and volume of the CEA solver for the species of
-                WD, ZK, TSR-GP-24 (1000 O2/CH4 mixture ratios from 0.01 to 100, 1000 K, 3.25 kg/m3) and
-                Ecker (1000 pressures from 1e-5 to 100 bar, 3000 K): every equilibrium temperature of the
-                sweep within 2e-3 of the Cantera reference test/equilibrium/reference/<mechanism>.dat
-                (8.4e-4 at most now), and at one state per mechanism the temperature and a species mass
-                fraction within 1 % of the Cantera values in the driver
-```
-
-The sweeps are written to `test/equilibrium/<mechanism>/FLINT-CEA.txt` and plotted against the references by
-`eq-verification.py` (run from `test/equilibrium`). The references are written once by `test-equilCXX`
-(Cantera C++, `equilibrate("UV")` from the same states) and committed; regenerate them, after a change to the
-sweeps of test-CEA (also in test-equilCXX.cpp), to a mechanism or to Cantera, with
-`cmake --build . --target equilibrium-reference` in a build configured with `USE_CANTERA`.
-
-### batch
-
-- Constant-volume batch reactor, the cases of `test/batch/cases.txt` (mechanism, Cantera yaml, end time,
-  initial pressure, temperature and mass fractions; one line per case, read by both drivers and by CMake)
-- Compares temperature evolution across:
-  - General chemistry routines
-  - Dedicated chemistry kernels
-  - Cantera backend (if enabled)
-- `test-batchF check <case>` (the CTest test `batch/<case>`) needs no Cantera: it compares the dedicated
-  routine and the general procedure with the Cantera reference `test/batch/reference/<case>.dat`, stored in
-  the repository, and the general procedure with the dedicated routine
-
-Executables, run in `test/batch/`:
-```
-test-batchF      [verification | performance | check <case>]   (no argument: asks for the mode)
-test-batchCXX    [verification | performance | --reference [case...]]   (Cantera C++, USE_CANTERA)
-```
-
-`verification` writes `test/batch/<case>/batch-<backend>.dat` (plotted by `batch-verification.py`),
-`performance` the times in `test/batch/comp-batch-<backend>.dat` (`batch-performance.py`).
-With Cantera, both drivers load the Cantera phase in `test/batch`, where Cantera reads
-`element-standard-entropies.yaml` (the standard entropies of the elements; Cantera searches the working
-directory first, and leaves the entropies unknown without the file).
-
-Acceptance of `test-batchF check` (FLINT at RT = AT = 1e-7, reference at rtol 1e-10, atol 1e-15; the
-tolerances are at the top of `test-batchF.f90`):
-
-| Check | Tolerance |
+| Test | What it checks |
 |---|---|
-| final temperature, relative | 5e-4 |
-| time of half the temperature rise, relative | 2e-3 |
-| mean \|T - T_ref\| over the run / temperature rise | 1e-3 |
-| max \|T_general - T_explicit\| / temperature rise | 1e-5 |
+| **thermo** | |
+| `thermo-real` | real-fluid tables, also at their edges and outside, and the enthalpy from pressure and temperature |
+| `cons2prim` | the conversion between conservative and primitive variables, both ways |
+| `pyrolysis-gas` | pyrolysis tables: values, and the refusal of wrong files |
+| **chemistry** | |
+| `tables` | row T of a table is the value at T kelvin, wherever the table starts |
+| `ranges` | tables on different temperature ranges are accepted or refused as they should be |
+| `rhs-range` | the reactor equations outside the tables |
+| `rhs-clip` | the reactor equations with slightly negative densities |
+| `smooth` | the smooth interpolation of the rate tables |
+| `contract` | the [mechanism contract](mechanism_contract.md) |
+| `inert` | additional species stay inert |
+| `falloff`, `plog` | falloff rates where the tables vanish; PLOG rates |
+| `ytf`, `yaml2flint` | routines and Jacobians made by yaml2flint, for every type of reaction |
+| `general-sparse` | the general procedure against a simpler version of itself |
+| `orders`, `orders-warn` | reaction orders, and the warning when they are missing |
+| `stoich` | fractional stoichiometric coefficients |
+| `andersen` | the routine `WD-Andersen` |
+| **equilibrium** | |
+| `CEA` | equilibrium states of four mechanisms |
+| `nozzle` | a rocket nozzle, in equilibrium and frozen |
+| **batch** | |
+| one per mechanism | ignition in a constant-volume reactor |
+| `ZK-smooth` | the same for ZK, with smooth tables |
+| **package** | |
+| `find_package` | an installed FLINT, used by a separate project |
 
-#### Batch reactor references
+All are quick except nine: the batch tests of Ecker, Cross, Smooke, CORIA, TSR-CDF-13, ZK, TSR-Rich-31 and GRI-3.0, and
+`ZK-smooth`. They take 10–20 s each.
 
-The files `test/batch/reference/<case>.dat` are written once with Cantera and committed; CTest runs Fortran only.
-Regenerate them after a change to a line of `test/batch/cases.txt`, to a mechanism of `database/` or to Cantera,
-with a build configured with `USE_CANTERA`:
+Two more programs, `test-thermo-ideal` and `test-wdot`, compare FLINT with Cantera in a build that has it. They give no verdict,
+so CTest doesn't run them.
+
+### The batch tests
+
+`test/batch/cases.txt` has one line for each case: mechanism, Cantera file, end time and initial state. For each one the test runs
+the compiled routine and the general procedure with tolerances of 1e-7, and compares them with Cantera:
+
+| Quantity | Allowed difference |
+|---|---|
+| final temperature | 5e-4, relative |
+| time of half the temperature rise | 2e-3, relative |
+| temperature along the run, on average | 1e-3 of the temperature rise |
+| compiled routine and general procedure, at any time | 1e-5 of the temperature rise |
+
+If the mechanism has an analytical Jacobian, the test also compares it with finite differences, and runs the reactor with it.
+
+The tables of GRI-3.0 are not in the repository. `cases.txt` says how to make them.
+
+### Testing an installed FLINT
+
+You can also build the tests against an installed FLINT, without its source tree in between:
 
 ```bash
-cmake --build . --target batch-reference                            # every case
-cd ../test/batch && ../../bin/test/test-batchCXX --reference ZK Gerlinger   # some cases
+cmake -S src/test -B build-installed -DCMAKE_PREFIX_PATH=/path/to/flint
+cmake --build build-installed -j8
+ctest --test-dir build-installed -j8
 ```
 
-The references are integrated at rtol 1e-10, atol 1e-15: with an absolute tolerance of 1e-7 on the mass fractions,
-CVODE does not resolve the radicals that start at 0 (Gerlinger, 1200 K, does not ignite in 2e-4 s).
+## Adding a test
 
----
+1. Write `src/test/<area>/test-<name>.f90`. Every program in that folder is compiled. It runs in `test/<area>/`, so the
+   database is at `../../database/`.
+2. Compare with a reference, with a clear tolerance. End with `stop 1` if it fails.
+3. Register it in `src/test/CMakeLists.txt`:
 
-## Building with Cantera and regenerating the figures
+    ```cmake
+    flint_add_test(<area> <name> quick test-<name>)
+    ```
 
-The figures of the [verification page](../verification/accuracy.md) need the Cantera branches: Cantera's own
-reactor and equilibrium (C++), and FLINT's integrator with the Cantera source terms (Fortran interface).
-A second build with Cantera (it needs SUNDIALS, built by OSLO) keeps its drivers apart from the default build:
+4. Commit its data together with the script that makes them, and list the files it writes in `test/.gitignore`. If two tests
+   write the same file, give them a common `RESOURCE_LOCK`.
+
+Keep a test on one subject, and fast. Use `long` in place of `quick` if it takes more than a few seconds.
+
+## Adding a mechanism
+
+1. Put the Cantera file and the input files in `database/<Mechanism>/`.
+2. Generate the routine:
+
+    ```bash
+    python3 utils/yaml2flint.py <Mechanism>.yaml --no-input --source src/lib/Lib_ChemMech/<Mechanism>.f90
+    ```
+
+3. Hook it in `Lib_Chemistry_wdot.f90`, and [add its contract record](mechanism_contract.md#adding-a-record).
+4. Add a line to `test/batch/cases.txt`. The test `batch/<Mechanism>` then exists, as a long one unless you add it to
+   `BATCH_QUICK` in `src/test/CMakeLists.txt`.
+5. Write its reference with Cantera, as described below, and commit it.
+
+A mechanism that you don't want in FLINT itself can stay
+[outside the repository](../user/database.md#external-mechanisms).
+
+## Working with Cantera
+
+You need Cantera to write new references and to redraw the figures. Make a second build with it, so that the first stays as it
+is. Cantera needs SUNDIALS, which OSLO builds:
 
 ```bash
 cmake -S . -B build-cantera -DUSE_CANTERA=ON -DUSE_SUNDIALS=ON -DUSE_TECIO=ON -DUSE_MPI=OFF -DUSE_OPENMP=OFF \
       -DFLINT_TEST_BINDIR=$PWD/bin/test-cantera
 cmake --build build-cantera -j8
-
-cd test/batch                                   # batch reactor: 4 datasets per case
-../../bin/test-cantera/test-batchCXX verification     # Cantera            -> <case>/batch-CXX.dat
-../../bin/test-cantera/test-batchF verification       # FLINT Cantera, FLINT Explicit, FLINT General
-python3 batch-verification.py                   # docs/verification/images/<case>.svg
-
-cd ../equilibrium                               # equilibrium: FLINT against the references
-../../bin/test-cantera/test-CEA
-python3 eq-verification.py                      # docs/verification/images/<mechanism>-eq.svg
 ```
 
----
+### Writing the references
 
-## Adding a New Mechanism to the Test Suite
+The references are stored in the repository. Write them again only if you change a case, a mechanism or the version of Cantera:
 
-1. Add the mechanism data under `database/<Mechanism>/` (YAML file plus supporting `.dat`/`.txt` files).
-2. Generate the dedicated explicit routine with `utils/YTF.py <Mechanism>` and place the resulting source in `src/lib/Lib_ChemMech/`.
-3. Add a line for the mechanism to `test/batch/cases.txt` (CMake then adds the CTest test `batch/<Mechanism>`,
-   in the `long` tier unless it is added to `BATCH_QUICK` in `src/test/CMakeLists.txt`).
-4. Write its Cantera reference with `test-batchCXX --reference <Mechanism>` (from `test/batch/`) and commit
-   `test/batch/reference/<Mechanism>.dat`; check it with `ctest -R batch/<Mechanism> -V`.
+```bash
+cmake --build build-cantera --target batch-reference          # every batch case
+cmake --build build-cantera --target equilibrium-reference
+```
 
----
+For only some of the batch cases, run this from `test/batch`:
 
-## Adding a New Test
+```bash
+../../bin/test-cantera/test-batchCXX --reference ZK Gerlinger
+```
 
-1. Write the driver `src/test/<area>/test-<name>.f90` (every driver of an area folder is built). It runs in
-   `test/<area>/`: the database is `../../database/`, its fixtures are in `test/<area>/`.
-2. Define reference values or comparison logic, with clear tolerances; print ` Verdict -> pass|fail` and exit
-   with code 1 on failure (`stop 1`).
-3. Register it in `src/test/CMakeLists.txt` with its area and tier:
+The references use very tight tolerances (1e-10 relative, 1e-15 absolute). With an absolute tolerance of 1e-7 Cantera loses
+the radicals that start at zero, and Gerlinger doesn't ignite.
 
-   ```cmake
-   flint_add_test(<area> <name> quick test-<name>)
-   ```
+### Redrawing the figures
 
-4. Commit its fixtures, with the script that writes them; add the files it writes at run time to `test/.gitignore`.
-   Two tests that write the same files need a common `RESOURCE_LOCK`.
+The figures of [Accuracy and performance](../verification/index.md) come from these programs:
 
-Tests should:
+```bash
+cd test/batch
+../../bin/test-cantera/test-batchCXX verification                             # Cantera
+../../bin/test-cantera/test-batchF verification --solver=cvode --atol=1e-12   # FLINT
+python3 batch-verification.py
 
-* Be deterministic
-* Avoid unnecessary I/O
-* Use clear tolerances
-* Focus on a single capability
+cd ../equilibrium
+../../bin/test-cantera/test-CEA
+../../bin/test-cantera/test-nozzle
+python3 eq-verification.py
+```
 
----
+The two scripts write the figures in `docs/verification/images/` and print the errors of the accuracy table.
 
-## Regression Strategy
+### Timings
 
-Reference ("blessed") values are embedded in the test drivers, or stored next to their fixtures
-(`reference.txt` of test/chemistry/orders, stoich, andersen; `test/batch/reference/` of the batch reactor).
-A test fails (exit code 1) if:
+The [timings](../verification/performance.md) come from the same programs, run from `test/batch`:
 
-* The solution is not finite
-* Relative error exceeds defined tolerance
-* Unexpected numerical behavior is detected
+```bash
+../../bin/test-cantera/test-batchCXX performance --calls=100                          # Cantera
+../../bin/test-cantera/test-batchF performance --solver=cvode --calls=100             # FLINT
+../../bin/test-cantera/test-batchF performance --solver=cvode --calls=100 --smooth    # FLINT with smooth tables
+python3 batch-performance.py                                                          # the figure
+```
 
-This ensures that modifications to:
+`--calls` is the number of calls into which a run is split, 1 by default. `--rtol` sets the relative tolerance. Each program writes its
+times to `comp-batch-<series>.dat`. A time is left out if one of its runs fails.
 
-* Thermodynamic routines
-* Chemistry kernels
-* Solver infrastructure
+To compare several machines, give the script one folder for each, `batch-performance.py LABEL=DIR ...`. Each may have a subfolder
+per round. `--row TITLE=SUBDIR` adds a row of panels.
 
-do not silently alter validated behavior.
+The analytical Jacobian is timed only if the solver uses it. These are `H-radau5`, `H-rodas`, `H-sdirk4`, and `cvode` with an OSLO
+newer than 1.1.2.
+
+For the same compiler flags in both libraries, build Cantera with `scons build optimize_flags="-O3 -march=native"`, set
+`export CFLAGS=-march=native` for SUNDIALS, and configure FLINT with all of these:
+
+```bash
+-DCMAKE_Fortran_FLAGS="-fno-underscoring -march=native -cpp -ffree-line-length-none"
+-DCMAKE_Fortran_FLAGS_RELEASE="-O3" -DCMAKE_Fortran_FLAGS_TESTING="-O2" -DCMAKE_Fortran_FLAGS_DEBUG="-g"
+-DCMAKE_CXX_FLAGS="-march=native" -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG"
+```
+
+Give all three build types. If one is missing, CMake adds FLINT's own flags.
+
+## On GitHub
+
+The workflow `tests.yml` builds FLINT on Ubuntu with gfortran and TecIO, without Cantera and SUNDIALS, and runs the quick tests on
+every pull request. It skips changes that touch only the documentation. You can start it by hand on other tests from
+**Actions > Tests > Run workflow**, with `batch` for an area or `.` for all of them.

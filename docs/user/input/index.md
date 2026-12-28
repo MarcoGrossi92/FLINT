@@ -1,130 +1,25 @@
-# Input Format
+# Input files
 
-FLINT supports **two distinct input paths** for defining chemical mechanisms and thermodynamic data, depending on your use case and whether Cantera is available.
+FLINT doesn't compute properties and rates from polynomials and Arrhenius parameters while it runs. It reads them from
+tables with one row per kelvin, which is faster. All the tables of a mechanism are in one folder, usually called `INPUT`.
 
-| Path | Format | Best For | See |
-|------|--------|----------|-----|
-| **YAML** | Human-readable | Development, testing, flexibility | [YAML Specification](yaml.md) |
-| **Native** | Pre-tabulated | Production, high-performance, no Cantera | [Native Format Specification](native.md) |
+You rarely write these files by hand:
 
----
+- For a mechanism of the [database](../database.md), copy its folder.
+- For your own mechanism, [convert its YAML file](yaml.md) with `yaml2flint`.
 
-## YAML Format
+The folder of an ideal-gas mechanism contains:
 
-**Use this if:**  
-- You have Cantera installed  
-- You're developing or testing mechanisms  
-- You need to modify reaction rates or species properties  
-- You want human-readable input files  
-- You prioritize flexibility over raw speed  
+| File | Content | When you need it |
+|---|---|---|
+| `phase.txt` | Names and molecular weights of the species | Always |
+| `thermo.dat` | Specific heat, enthalpy and entropy | Always |
+| `composition.txt` | Elements in each species | For equilibrium |
+| `transport.dat` | Viscosity and thermal conductivity | For viscous flows |
+| `diffusion.dat` | Binary diffusion coefficients | For multicomponent diffusion |
+| `chemistry-info.txt` | Name of the mechanism, species and reactions | For finite-rate chemistry |
+| `chemistry-*.dat` | Rate constants, one file per type of reaction | For finite-rate chemistry |
 
-**Features:**  
-- Single file (`.yaml`) format  
-- Complete specification in one place  
-- Easy to edit and version control  
-- Full Cantera interoperability  
+A real fluid needs only `phase.txt`, `thermo.dat` and, if you want viscosity and conductivity, `transport.dat`.
 
-**For detailed formulations, see:** [YAML Specification](yaml.md)
-
----
-
-## Native Files
-
-**Use this if:**  
-- You have a production-validated mechanism  
-- You need maximum performance (no parsing overhead)  
-- Cantera is not available or not desired  
-- You want pre-tabulated data for speed  
-
-**Features:**  
-- Four to seven pre-computed files (`.txt`, `.dat`)  
-- Fast I/O with pre-tabulated properties  
-- Production-ready  
-
-**For detailed formulations, see:** [Native Format Specification](native.md)
-
----
-
-## Comparison Table
-
-| Aspect | YAML | Native |
-|--------|------|--------|
-| **Cantera Required** | Yes | No |
-| **Human-Editable** | Yes | No |
-| **Number of Files** | 1 | 4/7 |
-| **File Size** | Small | Large |
-| **Flexibility** | High (modify any parameter) | Low (regenerate from YAML) |
-| **Use Case** | Development | Production |
-
----
-
-## File Structure Overview
-
-**YAML Format**
-```
-project/
-└── INPUT/
-    └── mechanism.yaml          # Complete definition
-```
-
-**Native Format**
-```
-project/
-└── INPUT/
-    ├── phase.txt               # Species list
-    ├── chemistry-info.txt      # Chemistry - Metadata & stoichiometry
-    ├── chemistry-Arrhenius.dat # Chemistry - Reaction rates
-    ├── chemistry-Troe.dat      # Chemistry - Fall-off parameters (optional)
-    ├── chemistry-Lindemann.dat # Chemistry - Fall-off parameters (optional)
-    ├── transport.dat           # Transport properties (optional)
-    └── thermo.dat              # Thermodynamic properties
-```
-
----
-
-## Quick Examples
-
-**YAML Example**
-```yaml
-units:
-  energy: cal
-  activation-energy: cal/mol
-
-species:
-  - name: H2
-    composition: {H: 2}
-    thermo:
-      model: NASA7
-      data: [...]
-    transport:
-      diameter: 2.92
-      well-depth: 38.0
-
-reactions:
-  - reactants: "H2 + O2"
-    products: "2 OH"
-    rate-coefficients:
-      A: 1.7e13
-      b: 0.0
-      Ea: 48000.0
-```
-
-**Native Example**
-```
-# phase.txt
-ideal-gas phase
-H2      2.016000
-O2     31.998000
-OH     17.007000
-
-# chemistry-Arrhenius.dat (Tecplot format)
-TITLE = "Arrhenius data"
-VARIABLES = "Temperature", "kf", "kb"
-ZONE T=Reaction1
-I=15000, F=POINT
-1.0  0.0e+00  0.0e+00
-2.0  1.5e-30  2.3e-40
-...
-```
-
----
+[Native format](native.md) describes each file in detail.

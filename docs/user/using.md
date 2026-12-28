@@ -1,241 +1,125 @@
-# Using the Library
+# Using the library
 
-FLINT is designed to be embedded inside a Fortran-based reacting-flow solver.
-This section describes the typical workflow for:
+Every program that uses FLINT follows the same steps: load the tables once at the start, then call the functions you need
+in every cell. This page goes through properties, reactions and equilibrium. For the full list of arguments and return
+codes, see the [API reference](api.md).
 
-* Thermodynamic and transport property evaluation (ideal gas and real fluid)
-* Finite-rate chemistry
-* Chemical equilibrium
+FLINT works in SI units, with moles in kmol. It describes a gas mixture by the partial densities of its species, `rhoi`,
+in kg/m³. The species are in the order of the input files, and `species_names` tells you which is which.
 
-[Quick Start](../getting-started/quick-start.md) builds a first complete program, and [Examples](examples.md) outlines a
-batch reactor and an equilibrium calculation. The [API Reference](api.md) lists every procedure with its arguments and
-return codes.
+## Gas properties
 
----
-
-## Thermodynamic Properties
-
-Both the ideal gas and real fluid models share the same module interface. The model is selected implicitly by calling the appropriate load routine; all downstream property functions operate on whichever tables are in memory.
-
-**Required Modules**
+Load the tables of the mechanism:
 
 ```fortran
-use FLINT_Lib_Thermodynamic
 use FLINT_Load_ThermoTransport
+use FLINT_Lib_Thermodynamic
+
+err = read_idealgas_thermo('INPUT')
+err = read_idealgas_transport('INPUT')     ! only if you need viscosity and conductivity
 ```
 
-### Ideal Gas
-
-**Loading**
+Both return 0 if all went well. After loading, `ns` is the number of species, `species_names` their names and `Ri_tab`
+their gas constants. Then compute what you need:
 
 ```fortran
-integer :: err
-err = read_idealgas_thermo("folder")
-err = read_idealgas_transport("folder") ! optional
+rho = sum(rhoi)
+R   = f_Rtot(rhoi)
+T   = EOS(p, rho, R)
+
+cp    = f_cp(rhoi, T, rho)
+gamma = f_gamma(rhoi, p, rho, R)
+c     = f_ss(rhoi, p, rho, R)              ! speed of sound
+call co_k_mi_lam_Wilke(rhoi, rho, T, mu, k)
 ```
 
-This reads species names, molecular weights, temperature-indexed thermodynamic tables ($c_p$, $h$, $s$), and — optionally — transport tables ($\mu$, $k$). Thermodynamics is also required by both finite-rate chemistry and equilibrium calculations.
+For a finite-volume solver, `prim2cons` and `cons2prim` convert between primitive and conservative variables.
 
-### Real Fluid
+## Reactions
 
-For single-component fluids at high pressure or near the critical point, FLINT provides a real fluid model backed by uniform 2D $(p, h)$ lookup tables.
-
-**Loading**
-
-```fortran
-integer :: err
-err = read_realfluid_thermo("folder")
-err = read_realfluid_transport("folder") ! optional
-```
-
-`read_realfluid_thermo` reads the species name from `phase.txt` and populates a $(p, h)$ grid with density, temperature, entropy, speed of sound, $c_p$, and two partial derivatives. `read_realfluid_transport` populates the matching viscosity and thermal conductivity grid.
-
-Both routines return 0 on success, and an error code otherwise: see [Real fluid](api.md#real-fluid) in the API Reference.
-
-**Property evaluation**
-
-Properties at a given state $(p, h)$ are retrieved by bilinear interpolation using `ph2vars`:
-
-```fortran
-real(8) :: rho, T_fluid, spd
-
-rho      = ph2vars(p, h, rho_tab)
-T_fluid  = ph2vars(p, h, T_tab)
-spd      = ph2vars(p, h, sound_tab)
-```
-
-Available tables exposed by `FLINT_Lib_Thermodynamic`:
-
-| Table | Property | Unit |
-|-------|----------|------|
-| `rho_tab` | Density | kg/m³ |
-| `T_tab` | Temperature | K |
-| `dT_tab` | $(\partial\rho/\partial T)_p$ | kg/(m³·K) |
-| `rh_tab` | $(\partial\rho/\partial h)_p$ | kg²/(m³·J) |
-| `hT_tab` | $c_p = (\partial h/\partial T)_p$ | J/(kg·K) |
-| `s_tab2D` | Specific entropy | J/(kg·K) |
-| `rp_tab` | $(\partial\rho/\partial p)_h$ | kg/(m³·Pa) |
-| `sound_tab` | Speed of sound | m/s |
-| `mi_tab2D` | Dynamic viscosity | Pa·s |
-| `k_tab2D` | Thermal conductivity | W/(m·K) |
-
-To initialise from primitive variables $(p, T)$ rather than $(p, h)$, build the inverse table once with `ph2pT` and
-convert with `pT2h` before querying the tables:
-
-```fortran
-real(8) :: h_init
-err = ph2pT()            ! once, after read_realfluid_thermo
-h_init = pT2h(p, T)
-```
-
-### Source Files
-
-- `src/lib/Load_ThermoTransport.f90`
-- `src/lib/Lib_ThermoTransport.f90`
-
----
-
-## Finite-Rate Chemistry
-
-Finite-rate chemistry requires both thermodynamic and reaction data.
-
-**Required Modules**
+Load the reactions after the properties, then choose how to compute the rates:
 
 ```fortran
 use FLINT_Load_Chemistry
-use FLINT_Lib_Chemistry_rhs
 use FLINT_Lib_Chemistry_wdot
-```
 
-**Loading Chemistry Data**
-
-```fortran
-err = read_chemistry( "folder", mech_name )
-```
-
-This reads:
-
-* Mechanism name (`mech_name`)
-* Reaction definitions
-* Arrhenius tables
-* Falloff tables (Lindemann, Troe)
-* Third-body efficiencies
-
-**Computing Species Source Terms**
-
-To compute net production rates, select the procedure of the mechanism once, then call it:
-
-```fortran
+err = read_chemistry('INPUT', mech_name)
 call Assign_Mechanism(mech_name)
-call chemistry_source(rhoi, T, wdot)
 ```
 
-where:
-
-* `rhoi` = species partial densities (kg/m³)
-* `T` = temperature (K)
-* `wdot` = species net mass production rates (kg/(m³·s))
-
-This subroutine is built upon an abstract interface and a pointer concretization. At runtime, the pointer procedure is assigned to one of the subroutine realizations. These are divided into:
-
-- a general routine:  
-
-  -- mechanism loaded at runtime  
-  -- flexible  
-  -- slightly slower  
-
-- several explicit routines:
-
-  - hard-coded Fortran kernels  
-  - maximum performance  
-  - recommended for production  
-
-Explicit routines are generated using the mechanism generation tool. See [Available Mechanisms](database.md) and [Mechanism Routines](chemistry_routines.md) for more details.
-
-**RHS Evaluation for ODE Integration**
-
-For batch reactor simulations, with the state `Z = (rhoi(1:ns), T)` and `nz = ns + 1`:
+You can now get the source terms in every cell:
 
 ```fortran
-call rhs_native(nz, time, Z, F)
+call chemistry_source(rhoi, T, wdot)       ! kg/(m3 s)
 ```
 
-This routine computes the full time derivative vector composed of species and temperature evolution, for an
-adiabatic constant-volume reactor.
+`Assign_Mechanism` looks for a compiled routine with the name of your mechanism. If it finds one, `chemistry_source` calls
+it. If not, FLINT prints a warning and uses its general procedure, which works for any mechanism but is slower.
+[Compiled routines](chemistry_routines.md) helps you choose.
 
-### Source Files
+### Integrating the reactions
 
-- `src/lib/Lib_ChemMech/`
-- `src/lib/Load_Chemistry.f90`
-- `src/lib/Lib_Chemistry_data.f90`
-- `src/lib/Lib_Chemistry_wdot.f90`
-- `src/lib/Lib_Chemistry_rhs.f90`
-
----
-
-## Chemical Equilibrium (CEA Solver)
-
-FLINT provides a NASA-CEA-based equilibrium solver.
-
-**Required Modules**
+If your solver splits chemistry from transport, each cell becomes a small adiabatic reactor of constant volume. FLINT has
+its equations ready for the ODE solvers of OSLO. The unknowns are the partial densities followed by the temperature:
 
 ```fortran
-use FLINT_CEA_setup
+use FLINT_Lib_Chemistry_rhs
+use oslo
+
+call set_analytical_jacobian(.true.)       ! once, after Assign_Mechanism
+
+Z(1:ns) = rhoi
+Z(ns+1) = T
+call run_odesolver(ns+1, t0, t1, Z, rhs_native, jac_native, IJAC_chem, err)
+```
+
+[Examples](examples.md#a-reactor) has a complete program, including how to set up the solver.
+
+## Chemical equilibrium
+
+The equilibrium solver finds the burnt state with the same internal energy and volume as the initial one. It needs only
+the properties, not the reactions:
+
+```fortran
 use FLINT_CEA_solver
+
+call CEA_solve(T, rhoi, T_eq, y_eq, status)
 ```
 
-Thermodynamic data must be loaded before using the equilibrium solver.
+`T_eq` is the equilibrium temperature and `y_eq` the mass fractions. If `status` is 1, the solver found no equilibrium and
+gives you back the initial state.
 
-**Initialization**
+Constant energy and volume are also what you need in a flow. In each cell the flow equations give the density and the energy,
+and `CEA_solve` gives the temperature and the composition. The same holds without a mesh, as in this
+[rocket nozzle](examples.md#a-rocket-nozzle).
+
+## Real fluids
+
+For a single fluid near or above its critical point, FLINT reads its properties from tables in pressure and enthalpy.
+Chemistry is not available in this case.
 
 ```fortran
-call CEA_initialize_global()
+err = read_realfluid_thermo('INPUT')
+err = read_realfluid_transport('INPUT')    ! only if you need viscosity and conductivity
+
+rho = ph2vars(p, h, rho_tab)
+T   = ph2vars(p, h, T_tab)
+c   = ph2vars(p, h, sound_tab)
 ```
 
-`CEA_solve` also calls it, at its first call in each thread.
+`inside_fluid_tables(p, h)` tells you if a state is within the tables. Check it once per step: outside, `ph2vars` extrapolates
+without a warning.
 
-**Solving Equilibrium**
+If you know the pressure and the temperature instead of the enthalpy, build the inverse table once, then convert:
 
 ```fortran
-call CEA_solve(T_initial, rhoi, T_eq, y_eq)
+err = ph2pT()                              ! once, after read_realfluid_thermo
+h   = pT2h(p, T)
 ```
 
-Inputs:
+The [API reference](api.md#real-fluid-tables) lists all the tables.
 
-* `T_initial` — initial temperature
-* `rhoi` — initial partial densities
+## Comparing with Cantera
 
-Outputs:
-
-* `T_eq` — equilibrium temperature
-* `y_eq` — equilibrium mass fractions
-
-The solver performs constant-volume (UV) equilibrium.
-
-### Source Files
-
-- `src/lib/Lib_CEA_data.f90`
-- `src/lib/Lib_CEA_setup.f90`
-- `src/lib/Lib_CEA_solver.f90`
-
----
-
-## Optional Cantera Interface
-
-FLINT can interface with Cantera for validation purposes.
-
-Cantera is:
-
-* Optional
-* Not required for production runs
-* Used for verification and benchmarking
-
-When enabled, Cantera routines can be used to compute:
-
-* Thermodynamic properties
-* Net production rates
-* Reactor integration results
-
-The FLINT native implementation is the intended production backend.
-
-See the [Cantera documentation](https://cantera.org/index.html) about Fortran interface for more details on this topic. 
+If you build FLINT with Cantera, `rhs_cantera` computes the same reactor equations with the reaction rates of Cantera. This
+is useful to check a mechanism. For production runs, use FLINT's own routines.

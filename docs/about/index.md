@@ -1,36 +1,9 @@
 # About FLINT
 
-Learn more about the FLINT project: the projects it builds upon, and its license.
+FLINT is developed by [Marco Grossi](https://github.com/MarcoGrossi92) at Sapienza University of Rome. It is free software,
+under the [GNU General Public License v3.0](license.md), and stands on [the work of others](acknowledgements.md).
 
-## Quick Navigation
+If you have a question, or something doesn't work, open an issue on
+[GitHub](https://github.com/MarcoGrossi92/FLINT/issues). To send a change, read [Contributing](../development/contributing.md).
 
-<div class="grid cards" markdown>
-
--   :material-handshake:{ .lg .middle } __Acknowledgements__
-
-    ---
-
-    Projects and people who made FLINT possible
-
-    [:octicons-arrow-right-24: View credits](acknowledgements.md)
-
--   :material-scale-balance:{ .lg .middle } __License__
-
-    ---
-
-    Legal information and usage terms
-
-    [:octicons-arrow-right-24: License details](license.md)
-
-</div>
-
-## Getting Help
-
-Ask questions, report bugs and request features on the [issue tracker](https://github.com/MarcoGrossi92/FLINT/issues),
-which has a template for each. [Contributing](../development/contributing.md) describes how to propose changes.
-
-## License
-
-This project is licensed under the GNU General Public License v3.0. See [License](license.md) for details.
-
----
+If you use FLINT in published work, please [cite it](../index.md#cite-flint).

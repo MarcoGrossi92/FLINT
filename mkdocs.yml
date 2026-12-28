@@ -74,50 +74,55 @@ plugins:
 
 extra_javascript:
   - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
+  - javascripts/home.js         # the figures of the homepage
 
 extra_css:
   - stylesheets/extra.css
+  - stylesheets/home.css        # the homepage
 
 nav:
   - Home: index.md
 
-  - Getting Started:
+  - Getting started:
     - getting-started/index.md
     - Installation: getting-started/installation.md
-    - Quick Start: getting-started/quick-start.md
+    - Quick start: getting-started/quick-start.md
 
-  - User Guide:
+  - User guide:
     - user/index.md
-    - Using the Library: user/using.md
+    - Using the library: user/using.md
     - Examples: user/examples.md
-    - API Reference: user/api.md
-    - Using FLINT in a CMake Project: user/cmake.md
-    - Input Format:
+    - FLINT in a CMake project: user/cmake.md
+    - Input files:
       - user/input/index.md
-      - YAML Format: user/input/yaml.md
-      - Native Format: user/input/native.md
-    - Chemistry Database:
-      - Available Mechanisms: user/database.md
-      - Mechanism Routines: user/chemistry_routines.md
+      - From a YAML mechanism: user/input/yaml.md
+      - Native format: user/input/native.md
+    - Mechanisms:
+      - Available mechanisms: user/database.md
+      - Compiled routines: user/chemistry_routines.md
+    - API reference: user/api.md
 
-  - Verification:
-    - verification/index.md
-    - Accuracy: verification/accuracy.md
-    - Performance: verification/performance.md
-
-  - Theoretical Guide:
+  - Theory:
     - theory/index.md
-    - Thermodynamic and Transport Properties: theory/thermo.md
-    - Finite-Rate Kinetics: theory/kinetics.md
-    - Chemical Equilibrium: theory/equilibrium.md
+    - Gas properties and transport: theory/thermo.md
+    - Finite-rate kinetics: theory/kinetics.md
+    - Chemical equilibrium: theory/equilibrium.md
 
-  - Developer Guide:
+  - Accuracy & performance:
+    - verification/index.md
+    - Ignition: verification/ignition.md
+    - Equilibrium: verification/equilibrium.md
+    - Timings: verification/performance.md
+    - How the times were measured: verification/measurement.md
+
+  - Developer guide:
     - development/index.md
-    - Code Structure: development/structure.md
-    - Generating New Mechanisms: development/chemistry_generation.md
     - Contributing: development/contributing.md
-    - Semantic Versioning: development/versioning.md
+    - Code structure: development/structure.md
+    - How yaml2flint works: development/chemistry_generation.md
+    - The mechanism contract: development/mechanism_contract.md
     - Testing: development/testing.md
+    - Versions and releases: development/versioning.md
 
   - About:
     - about/index.md

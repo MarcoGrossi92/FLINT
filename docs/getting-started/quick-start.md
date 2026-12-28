@@ -1,12 +1,12 @@
-# Quick Start
+# Quick start
 
-This page builds and runs a first program that uses FLINT. It loads a mechanism of FLINT's database, then computes
-the properties of a gas mixture and its chemical source terms. It needs CMake 3.23 or newer, a Fortran compiler, Git
-and the network (see [Prerequisites](installation.md#prerequisites)); FLINT does not have to be installed first.
+In this page you build a small program that loads a mechanism, then computes the properties of a gas mixture and its
+chemical source terms. You need CMake 3.23 or newer, Fortran, C and C++ compilers, Git and an internet connection. You
+don't need to install FLINT first.
 
-## 1. The Project
+## 1. Create the project
 
-The project is a folder with three files:
+Make a folder with three files:
 
 ```text
 quickstart/
@@ -15,22 +15,21 @@ quickstart/
 └── main.f90
 ```
 
-`cmake/SemVerDeps.cmake` is the CMake module with which a project requires FLINT by release. Copy it from FLINT's
-repository:
+`SemVerDeps.cmake` is a small CMake module that downloads FLINT. Get it from FLINT's repository:
 
 ```bash
 mkdir -p quickstart/cmake && cd quickstart
 curl -fL -o cmake/SemVerDeps.cmake https://raw.githubusercontent.com/MarcoGrossi92/FLINT/v2.0.0/cmake/SemVerDeps.cmake
 ```
 
-`CMakeLists.txt` requires FLINT 2.0.0 or a later 2.x, builds the program, and copies a mechanism of FLINT's database,
-Westbrook-Dryer (`WD`: CH4, O2, CO2, H2O, CO), to the folder `INPUT/` from which the program reads:
+`CMakeLists.txt` downloads FLINT, builds the program and copies one of FLINT's mechanisms next to it. We use
+Westbrook-Dryer (`WD`), a global scheme with five species: CH4, O2, CO2, H2O and CO.
 
 ```cmake
 cmake_minimum_required(VERSION 3.23)
 project(quickstart LANGUAGES Fortran)
 
-# FLINT 2.0.0 or a later 2.x, fetched at configure time with ORION and OSLO
+# Download FLINT 2.0.0 or a later 2.x, together with ORION and OSLO
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/SemVerDeps.cmake)
 semver_dependency(FLINT GIT_REPOSITORY https://github.com/MarcoGrossi92/FLINT.git VERSION 2.0
                   GIT_SUBMODULES "")
@@ -39,11 +38,11 @@ FetchContent_MakeAvailable(FLINT)
 add_executable(quickstart main.f90)
 target_link_libraries(quickstart PRIVATE FLINT)
 
-# The input of the program: the Westbrook-Dryer mechanism of FLINT's database, in INPUT/ of the build folder
+# Copy the Westbrook-Dryer mechanism to INPUT/ in the build folder, where the program looks for it
 file(COPY ${flint_SOURCE_DIR}/database/WD/ DESTINATION ${CMAKE_BINARY_DIR}/INPUT)
 ```
 
-`main.f90`:
+`main.f90` is the program:
 
 ```fortran
 program quickstart
@@ -57,12 +56,12 @@ program quickstart
   real(8) :: p, T, R, rho
   integer :: i
 
-  ! Load the species, their thermodynamic tables and the reactions of the mechanism in INPUT/
+  ! Load the species, their properties and the reactions
   if (read_idealgas_thermo('INPUT') /= 0) error stop 'cannot load the thermodynamic data'
   if (read_chemistry('INPUT', mech_name) /= 0) error stop 'cannot load the chemistry'
-  call Assign_Mechanism(mech_name)            ! the dedicated routine of the mechanism
+  call Assign_Mechanism(mech_name)            ! select the compiled routine of the mechanism
 
-  ! A CH4/O2 mixture at 1 atm and 1500 K, given to FLINT by its partial densities
+  ! 20% CH4 and 80% O2 by mass, at 1 atm and 1500 K. FLINT works with partial densities
   allocate(Y(ns), rhoi(ns), wdot(ns))
   Y = 0d0
   do i = 1, ns
@@ -77,7 +76,7 @@ program quickstart
   rho = p/(R*T)
   rhoi = rho*Y
 
-  ! Properties of the mixture, and its chemical source terms
+  ! Properties of the mixture, then the chemical source terms
   print '(a,f10.2,a)', 'cp    = ', f_cp(rhoi, T, rho), ' J/(kg K)'
   print '(a,f10.4)',   'gamma = ', f_gamma(rhoi, p, rho, R)
   print '(a,f10.2,a)', 'c     = ', f_ss(rhoi, p, rho, R), ' m/s'
@@ -88,7 +87,7 @@ program quickstart
 end program quickstart
 ```
 
-## 2. Build and Run
+## 2. Build and run
 
 ```bash
 cmake -S . -B build -DUSE_TECIO=OFF -DUSE_SUNDIALS=OFF
@@ -96,8 +95,8 @@ cmake --build build
 cd build && ./quickstart
 ```
 
-The first configure fetches FLINT, ORION and OSLO, and writes the releases it selected in `deps.lock`. The options
-leave out TecIO and SUNDIALS, which this program does not need. The program prints:
+The first command takes a while, because it downloads FLINT, ORION and OSLO. The two options leave out TecIO and SUNDIALS,
+which this program doesn't use. You should see:
 
 ```text
 cp    =    2046.64 J/(kg K)
@@ -110,22 +109,25 @@ c     =     742.42 m/s
     CO  3.7496E+02 kg/(m3 s)
 ```
 
-## 3. What the Program Does
+Methane and oxygen are consumed, water and carbon monoxide are produced, and the source terms add up to zero.
 
-- `read_idealgas_thermo` reads the species and their molecular weights (`phase.txt`) and their thermodynamic tables
-  (`thermo.dat`). `read_chemistry` reads the reactions (`chemistry-info.txt`) and their rate tables, and returns
-  the name of the mechanism, `WD`, with which `Assign_Mechanism` selects its dedicated routine.
-- FLINT describes a mixture by its partial densities `rhoi` (kg/m³), here from the mass fractions `Y`, the pressure
-  and the temperature.
-- `f_cp`, `f_gamma` and `f_ss` return the specific heat, the ratio of specific heats and the speed of sound of the
-  mixture. `chemistry_source` returns the net mass production rate of each species: CH4 and O2 are consumed, H2O and
-  CO produced, and the rates add up to zero.
+## 3. How it works
 
-## Next Steps
+The program does three things that every program using FLINT does:
 
-- **[Using the Library](../user/using.md)**: the workflow of each feature: thermodynamics, chemistry, equilibrium
-- **[Examples](../user/examples.md)**: a batch reactor and an equilibrium calculation
-- **[API Reference](../user/api.md)**: every procedure, with its arguments and return codes
-- **[Using FLINT in a CMake Project](../user/cmake.md)**: the static library or the sources, and the compile flags
-- **[Available Mechanisms](../user/database.md)**: the other mechanisms of `database/`. To try one, replace `WD` in
-  `CMakeLists.txt`, and the mixture in `main.f90` with species of that mechanism
+1. It loads the data. `read_idealgas_thermo` reads the species and their properties, `read_chemistry` reads the reactions
+   and returns the name of the mechanism.
+2. It chooses how to compute the reaction rates. `Assign_Mechanism` looks for a compiled routine with that name. If there
+   is none, FLINT uses its general procedure, which works for any mechanism.
+3. It calls the functions with the partial densities `rhoi`, in kg/m³, and the temperature or the pressure.
+
+## Try another mechanism
+
+Replace `WD` in `CMakeLists.txt` with `ZK` or [another mechanism of the database](../user/database.md), and choose species
+of that mechanism in `main.f90`.
+
+## Where to go next
+
+- [Using the library](../user/using.md) shows how to use each part of FLINT in a solver.
+- [Examples](../user/examples.md) has two more programs: a reactor and an equilibrium calculation.
+- [From a YAML mechanism](../user/input/yaml.md) explains how to use your own mechanism.

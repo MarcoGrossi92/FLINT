@@ -1,186 +1,115 @@
 # Installation
 
-This guide covers the installation of FLINT.
+## What you need
 
-## Prerequisites
+- CMake 3.23 or newer
+- Git, and an internet connection the first time you configure
+- A Fortran compiler (`gfortran`, `ifx` or `ifort`), and the C and C++ compilers that go with it
+- BLAS and LAPACK
 
-Before installing FLINT, ensure you have the required dependencies:
+To build Cantera as well, which is optional, you also need Python 3.10 or newer and SCons 4.0 or newer.
 
-- **CMake** ≥ 3.23
-- **Git**, and network access at the first configure
-- **Fortran compiler**: Intel (`ifort`/`ifx`) or GNU (`gfortran`)
-- **C++ compiler**: Required for Cantera and TecIO (optional)
-- **C compiler**: Required for SUNDIALS (optional)
-- **Python** ≥ 3.10 and **SCons** ≥ 4.0: Required to build Cantera (optional). Cantera also needs the headers of
-  Boost 1.70 or newer: those installed on the machine, or else a copy that the configure downloads
+FLINT is built on two libraries by the same author: [ORION](https://github.com/MarcoGrossi92/ORION), which reads the
+tables, and [OSLO](https://github.com/MarcoGrossi92/OSLO), which provides the ODE solvers. CMake downloads both.
 
-FLINT uses two public repositories, both hosted under [Marco Grossi](https://github.com/MarcoGrossi92), which CMake
-fetches at configure time (see [ORION and OSLO](#orion-and-oslo)):
+## Build FLINT
 
-- [OSLO](https://github.com/MarcoGrossi92/OSLO): Provides ODE solvers. It builds SUNDIALS when `USE_SUNDIALS` is on
-- [ORION](https://github.com/MarcoGrossi92/ORION): Provides the input routines to load the lookup tables in native format
-
-## Installation Methods
-
-Choose the installation method that best fits your needs:
-
-=== "Installer"
-
-    Build the Fortran library with Cantera support:
+=== "With the script"
 
     ```bash
     git clone https://github.com/MarcoGrossi92/FLINT.git
     cd FLINT
-    ./install.sh build --compilers=gnu --use-cantera --use-sundials
+    ./install.sh build --compilers=gnu
     ```
 
-=== "Manual CMake"
-
-    Build the Fortran library and the test programs, with Cantera support:
+=== "With CMake"
 
     ```bash
     git clone https://github.com/MarcoGrossi92/FLINT.git
     cd FLINT
-    mkdir build
-    cd build
-
-    cmake .. \
-        -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_Fortran_COMPILER=gfortran \
-        -DUSE_CANTERA=ON \
-        -DUSE_SUNDIALS=ON
-
-    cmake --build . --parallel
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_Fortran_COMPILER=gfortran \
+          -DUSE_SUNDIALS=OFF -DUSE_TECIO=OFF
+    cmake --build build --parallel
     ```
 
-    This creates:
+You get the library, `build/libFLINT.a`, and the test programs, in `bin/test/`.
 
-    - Static library: `libFLINT.a`, in the build folder
-    - Test executables: `bin/test/`
+`install.sh build` always starts from an empty build folder. If you have only edited some sources, `cmake --build build`
+is faster.
 
-## Installer Script
-
-The `install.sh` script provides flexible build configuration:
-
-**Basic Syntax**
-
-```bash
-./install.sh [GLOBAL_OPTIONS] COMMAND [COMMAND_OPTIONS]
-```
-
-**Global Options**
-
-| Option | Description |
-|--------|-------------|
-| `-v, --verbose` | Enable verbose output for debugging |
-
-## Commands
-
-**build**
-
-Perform a complete build from scratch:
-
-```bash
-./install.sh build [OPTIONS]
-```
-
-**Options:**
-
-| Option | Values | Description |
-|--------|--------|-------------|
-| `--compilers` | `gnu`, `intel` | Compiler suite: gfortran, gcc, g++ or ifx, icx, icpx (default: those of `FC`, `CC`, `CXX`, or those CMake finds) |
-| `--use-cantera` | — | Enable Cantera |
-| `--use-sundials` | — | Enable SUNDIALS solvers (via OSLO) |
-| `--use-tecio` | — | Enable TecIO for binary Tecplot formats (via ORION) |
-| `--include-orion` | path | Build a local ORION checkout instead of a release |
-| `--include-oslo` | path | Build a local OSLO checkout instead of a release |
-| `--update-deps` | — | Select again the newest releases of ORION and OSLO |
-
-`--use-cantera` turns `--use-sundials` on: Cantera is built on the SUNDIALS of OSLO.
-
-**Examples:**
-
-```bash
-# Build with GNU compiler
-./install.sh build --compilers=gnu
-
-# Build with Intel compiler and all options
-./install.sh build --compilers=intel --use-sundials --use-cantera --use-tecio
-```
-
-`install.sh build` writes `CMakePresets.json`; after a change to the sources, `cmake --build build` recompiles
-without configuring again.
-
-## Cantera Support
-
-Cantera is an open-source suite of tools for problems involving chemical kinetics, thermodynamics, and transport processes. It ships a Fortran 90 interface, which FLINT links to compare its own results with Cantera's.
-
-`--use-cantera` (`-DUSE_CANTERA=ON`) builds Cantera 3.2.0 from the submodule `lib/cantera` with SCons, at the first
-build. It needs a C++ compiler, Python 3.10 or newer and SCons 4.0 or newer; the Boost headers are downloaded when the
-machine has none. The next builds reuse it: the configure builds Cantera again only when its libraries or its Fortran
-module are missing from `lib/cantera/build` (`scons clean` in `lib/cantera` removes them).
-
-!!! tip "When the Cantera build fails"
-    The build log shows the SCons step that failed, and `lib/cantera/config.log` the details of Cantera's configure
-    checks.
-
-## ORION and OSLO
-
-`CMakeLists.txt` requires a range of releases of each, not a commit. The configure takes the newest release (a tag `vX.Y.Z`; pre-releases are skipped) that
-satisfies the requirement and clones it in `lib/OSLO` and `lib/ORION`, out of the build folder: a new build folder
-uses them again, without the network. A minor or patch release of ORION or OSLO reaches FLINT with no change to FLINT.
-
-- **Sources in `lib/`.** A checkout at the selected release is built as it is, local changes included. When another
-  release is selected, the configure moves the checkout to it, but only if it is as the configure left it (a detached
-  HEAD without changes); on a branch or with changes it stops, and the error tells how to go on.
-- **Offline.** As for FetchContent, `-DFETCHCONTENT_FULLY_DISCONNECTED=ON` forbids any clone or fetch, and
-  `-DFETCHCONTENT_UPDATES_DISCONNECTED=ON` any in an existing checkout: the configure stops when one is needed.
-
-- **Lock file.** The first configure writes the releases in `deps.lock`; the next configures, of any build folder of
-  this checkout, use them without the network. FLINT does not commit it: in a larger build tree the top-level project
-  chooses the releases, and FLINT only checks that they satisfy its requirements.
-- **Newer releases.** `cmake -DSEMVER_UPDATE=ALL <build>` (or `=ORION`, `=OSLO`), or `./install.sh build
-  --update-deps`, selects the newest releases again and rewrites `deps.lock`.
-- **Local checkout.** `-DFETCHCONTENT_SOURCE_DIR_ORION=/path/to/ORION` (`--include-orion`) builds that folder as it
-  is, and the same for OSLO. Its version is the highest merged `vX.Y.Z` release tag; pre-release tags are ignored. The
-  configure warns when its version does not satisfy the requirement.
-- **TecIO and SUNDIALS.** ORION and OSLO build them in their copies, so a new build folder builds them again.
-  `-DORION_TECIO_DIR=<folder>` and `-DOSLO_SUNDIALS_DIR=<folder>` keep them outside, for every
-  build folder; OSLO rebuilds SUNDIALS when its stamp (the SUNDIALS commit, the compilers and the flags) does not match.
-  `install.sh` keeps them in `build-deps/`.
-
-The rules are those of `cmake/SemVerDeps.cmake`, described at its top.
-
-
-## Verify the Build
-
-After a build, the test programs are in `bin/test` and registered with CTest. From the root of the repository, run
-the quick tier of the suite (about 30 s):
+## Check that it works
 
 ```bash
 ctest --test-dir build -L quick
 ```
 
-or every test with `ctest --test-dir build -j8`. Each test prints its checks and a verdict, and exits with code 1 on
-failure; CTest summarizes them. A single test program can also be run by hand from its folder in `test/`, for
-example the real-fluid (p, h) tables and their inverse (p, T) -> h:
+This takes about 30 seconds. To run every test, use `ctest --test-dir build -j8`. The tests compare FLINT with results
+of Cantera stored in the repository, so you don't need Cantera to run them. [Testing](../development/testing.md) has
+more about them.
+
+## Install it for other projects {#install-the-package}
 
 ```bash
-cd test/thermo
-../../bin/test/test-thermo-real
+cmake --install build --prefix /path/to/flint
 ```
 
-Without Cantera, the tests compare FLINT with Cantera references stored in the repository. See
-[Testing](../development/testing.md) for the areas, the labels and the reference data.
+You can also build and install in one step, by adding `--prefix=/path/to/flint` to `./install.sh build`. A CMake project
+can then find FLINT with `find_package(FLINT CONFIG REQUIRED)`: see [FLINT in a CMake project](../user/cmake.md#as-an-installed-package).
 
-## Using FLINT in Your Code
+To check the installed copy, build the example project against it:
 
-A project that uses FLINT fetches it with CMake and builds it in its own tree: see
-[Using FLINT in a CMake Project](../user/cmake.md), and [Quick Start](quick-start.md) for a first program.
+```bash
+cmake -S examples/find_package -B build-example -DCMAKE_PREFIX_PATH=/path/to/flint
+cmake --build build-example
+ctest --test-dir build-example --output-on-failure
+```
 
-## Next Steps
+## Build options
 
-- **[Quick Start Tutorial](quick-start.md)**: Learn FLINT basics with a hands-on example
-- **[User Guide](../user/index.md)**: Embed FLINT in your code
+| `install.sh build` | CMake | Effect |
+|---|---|---|
+| `--compilers=gnu` or `intel` | `CMAKE_Fortran_COMPILER`, `CMAKE_C_COMPILER`, `CMAKE_CXX_COMPILER` | Choose the compilers: gfortran, gcc and g++, or ifx, icx and icpx |
+| `--use-sundials` | `-DUSE_SUNDIALS=ON` | Add the CVODE integrator, through OSLO |
+| `--use-tecio` | `-DUSE_TECIO=ON` | Read binary Tecplot tables (`.szplt`), through ORION |
+| `--use-cantera` | `-DUSE_CANTERA=ON` | Add the Cantera interface. This also turns SUNDIALS on |
+| `--prefix=<path>` | `cmake --install build --prefix <path>` | Install FLINT after the build |
+| `--include-orion=<path>` | `-DFETCHCONTENT_SOURCE_DIR_ORION=<path>` | Use your own copy of ORION |
+| `--include-oslo=<path>` | `-DFETCHCONTENT_SOURCE_DIR_OSLO=<path>` | Use your own copy of OSLO |
+| `--update-deps` | `-DSEMVER_UPDATE=ALL` | Look for newer releases of ORION and OSLO |
+| | `-DBUILD_TESTING=OFF` | Leave out the test programs |
 
----
+The script leaves SUNDIALS and TecIO out unless you ask for them. With CMake it is the opposite: they are on by default, and
+you turn them off with `-DUSE_SUNDIALS=OFF` and `-DUSE_TECIO=OFF`.
+
+Add `-v` before `build` to see what the script does: `./install.sh -v build`.
+
+## Cantera
+
+FLINT doesn't need Cantera to run. The interface is there to compare results.
+
+With `--use-cantera`, the first build also compiles Cantera 3.2.0 from the submodule `lib/cantera`. If your machine doesn't
+have the Boost headers (1.70 or newer), they are downloaded. Later builds reuse the compiled Cantera. To compile it again,
+delete `lib/cantera/build`.
+
+If the build of Cantera fails, look at the last SCons messages in the build log and at `lib/cantera/config.log`.
+
+!!! note "An error about LAPACK"
+    A Cantera compiled by an older version of FLINT may need the LAPACK of your system. If CMake can't find it, either
+    delete `lib/cantera/build`, or give the paths with `-DCANTERA_LAPACK_LIBRARY=<path>` and
+    `-DCANTERA_BLAS_LIBRARY=<path>`.
+
+## ORION and OSLO
+
+The first time you configure, CMake picks the newest compatible releases of ORION and OSLO and puts them in `lib/`. It also
+writes the versions to `deps.lock`, so later builds use the same ones and don't need the network. To move to newer
+releases, use `--update-deps`.
+
+You can edit the sources in `lib/ORION` and `lib/OSLO`: FLINT builds them as they are. If an update would overwrite your
+changes, CMake stops and tells you what to do.
+
+To work without the network once everything is downloaded, configure with `-DFETCHCONTENT_FULLY_DISCONNECTED=ON`.
+
+TecIO and SUNDIALS are compiled again in every new build folder. To compile them once and keep them, give a folder with
+`-DORION_TECIO_DIR=<folder>` and `-DOSLO_SUNDIALS_DIR=<folder>`. `install.sh` already does this, in `build-deps/`.
+
+[Versioning](../development/versioning.md) explains which releases count as compatible.

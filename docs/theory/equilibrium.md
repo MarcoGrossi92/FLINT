@@ -1,112 +1,67 @@
-# Chemistry - Equilibrium
+# Chemical equilibrium
 
-## Overview
+FLINT finds the composition and the temperature that a gas reaches if it reacts to the end in a closed, insulated box: its
+internal energy and its volume don't change. This is often called a UV problem. The solver is taken from NASA's CEA [1,2].
 
-FLINT calculates chemical equilibrium compositions for multi-component gas mixtures using entropy maximization. The equilibrium solver supports the **UV problem**: constant internal energy and volume (or equivalently, constant specific internal energy and density).
+## The problem
 
-This approach is based on the **NASA CEA (Chemical Equilibrium with Applications)** methodology developed by Gordon and McBride [1,2], which is the standard for aerospace and combustion equilibrium calculations.
-
----
-
-## Mathematical Formulation
-
-For a closed system at constant internal energy $U$ and volume $V$, chemical equilibrium corresponds to the state of **maximum entropy** $S$ [3]. The optimization problem is:
+Among all the compositions with the same atoms, the same energy and the same volume, equilibrium is the one with the largest
+entropy
 
 $$
-\max_{\mathbf{n}, T} \, S(\mathbf{n}, T) = -\frac{1}{T} \sum_{i=1}^{N_s} n_i \left[\bar{h}_i^{\circ}(T) - T\bar{s}_i^{\circ}(T) - R_u T \ln\left(\frac{x_i P}{P^{\circ}}\right)\right]
+S = \sum_j n_j \left[s_j^\circ(T) - R_u \ln\frac{x_j\,p}{p^\circ}\right]
 $$
 
-subject to:
-
-**Element conservation constraints:**
-$$
-\sum_{i=1}^{N_s} a_{ij} \, n_i = b_j \quad \text{for } j = 1, 2, \ldots, N_e
-$$
-
-**Internal energy constraint:**
-$$
-\sum_{i=1}^{N_s} n_i \bar{u}_i(T) = U
-$$
-
-**Equation of state (for pressure):**
-$$
-P V = \left(\sum_{i=1}^{N_s} n_i\right) R_u T
-$$
-
-**Non-negativity constraints:**
-$$
-n_i \geq 0 \quad \text{for all } i = 1, 2, \ldots, N_s
-$$
-
-where:
-
-- $\mathbf{n} = [n_1, n_2, \ldots, n_{N_s}]^T$ = vector of species mole numbers
-- $T$ = temperature (unknown, to be determined)
-- $\bar{h}_i^{\circ}(T)$ = standard-state molar enthalpy of species $i$ (J/mol)
-- $\bar{s}_i^{\circ}(T)$ = standard-state molar entropy of species $i$ (J/(mol·K))
-- $\bar{u}_i(T) = \bar{h}_i^{\circ}(T) - R_u T$ = molar internal energy of species $i$
-- $x_i = n_i / \sum_k n_k$ = mole fraction of species $i$
-- $P^{\circ}$ = standard pressure (typically 1 bar or 1 atm)
-- $a_{ij}$ = number of atoms of element $j$ in one molecule of species $i$
-- $b_j$ = total number of moles of element $j$ (conserved quantity)
-- $U$ = total internal energy (specified)
-- $V$ = total volume (specified)
-- $N_s$ = number of species, $N_e$ = number of elements
-- $R_u$ = universal gas constant (8.31446261815324 J/(mol·K), exact SI value)
-
-Equivalently, this can be formulated as a **Gibbs free energy minimization** at the unknown equilibrium temperature and pressure [1].
-
----
-
-## Solution Method
-
-The constrained optimization problem is solved using the **method of Lagrange multipliers** combined with **Newton-Raphson iteration** on an extended system that includes temperature as an unknown [1,4].
-
-### Lagrangian Formulation
-
-Introduce Lagrange multipliers $\boldsymbol{\lambda} = [\lambda_1, \lambda_2, \ldots, \lambda_{N_e}]^T$ for element conservation and $\lambda_U$ for the energy constraint:
+where $n_j$ are the moles of the species, $x_j$ their mole fractions, $s_j^\circ$ their standard entropies and $p^\circ$ the
+standard pressure. Three conditions must hold:
 
 $$
-\mathcal{L}(\mathbf{n}, T, \boldsymbol{\lambda}, \lambda_U) = G(\mathbf{n}, T, P) - \sum_{j=1}^{N_e} \lambda_j \left(\sum_{i=1}^{N_s} a_{ij} n_i - b_j\right) - \lambda_U \left(\sum_{i=1}^{N_s} n_i \bar{u}_i(T) - U\right)
+\begin{aligned}
+\sum_j a_{ij}\,n_j &= b_i \quad\text{for each element } i \\
+\sum_j n_j\,\big[h_j^\circ(T) - R_u T\big] &= U \\
+R_u T \sum_j n_j &= p\,V
+\end{aligned}
 $$
 
-where $G$ is the Gibbs free energy and $P$ is determined from the equation of state.
+where $a_{ij}$ is the number of atoms of element $i$ in species $j$, and $b_i$, $U$ and $V$ are given by the initial state.
 
-At equilibrium, the stationarity conditions are:
-
-$$
-\frac{\partial \mathcal{L}}{\partial n_i} = \mu_i(T, P, \mathbf{x}) - \sum_{j=1}^{N_e} \lambda_j a_{ij} - \lambda_U \bar{u}_i(T) = 0 \quad \text{for all } i
-$$
+At the maximum, the chemical potential of each species is a sum of contributions from its atoms:
 
 $$
-\frac{\partial \mathcal{L}}{\partial T} = \sum_{i=1}^{N_s} n_i \frac{\partial \mu_i}{\partial T} - \lambda_U \sum_{i=1}^{N_s} n_i \bar{c}_{v,i}(T) = 0
+\frac{\mu_j}{R_u T} = \sum_i \pi_i\,a_{ij}, \qquad
+\frac{\mu_j}{R_u T} = \frac{h_j^\circ}{R_u T} - \frac{s_j^\circ}{R_u} + \ln\frac{x_j\,p}{p^\circ}
 $$
 
-$$
-\sum_{i=1}^{N_s} a_{ij} n_i - b_j = 0 \quad \text{for all } j
-$$
+There is one unknown $\pi_i$ per element. As there are far fewer elements than species, this makes the problem small.
 
-$$
-\sum_{i=1}^{N_s} n_i \bar{u}_i(T) - U = 0
-$$
+## How it is solved
 
-where $\mu_i$ is the chemical potential of species $i$ and $\bar{c}_{v,i}(T) = d\bar{u}_i/dT$ is the molar heat capacity at constant volume.
+The solver uses Newton's method on the logarithms of the moles and of the temperature, so that both stay positive. At each
+step:
 
-### Newton-Raphson Iteration
+1. It solves a linear system for the $\pi_i$ and the change of $\ln T$. The system has one equation per element and one for the
+   energy.
+2. It gets the change of each species from
 
-The CEA algorithm uses a **reduced Newton-Raphson method** that iterates on temperature and a subset of independent composition variables [1,2]:
+    $$
+    \Delta \ln n_j = \sum_i a_{ij}\,\pi_i + \left(\frac{h_j^\circ}{R_u T} - 1\right) \Delta \ln T - \frac{\mu_j}{R_u T}
+    $$
 
-1. **Variable transformation**: Use $\ln n_i$ and $\ln T$ to enforce positivity
-2. **Reduced system**: Eliminate dependent variables using element constraints
-3. **Jacobian construction**: Compute derivatives with respect to $\{\ln n_i, \ln T\}$
-4. **Linear solve**: Solve for Newton correction: $\mathbf{J} \, \Delta \mathbf{z} = -\mathbf{r}$
-5. **Line search**: Apply damping factor $\alpha \in (0, 1]$ to ensure descent and feasibility
-6. **Convergence check**: Stop when residuals satisfy $\|\mathbf{r}\| < \epsilon$ (typically $\epsilon = 10^{-10}$)
+3. If the changes are too large, it reduces them all by the same factor.
 
----
+It stops when no species has more than 5e-6 of the total moles left to gain or lose, $\ln T$ changes by less than 1e-4, and the
+elements are conserved. If this takes more than 50 steps, it gives up and
+[reports it](../user/api.md#chemical-equilibrium).
+
+The first guess is the initial state itself. A species that isn't there starts from a mole fraction of 1e-12, because the
+logarithm of zero doesn't exist.
+
+The temperature can't leave the range of the thermo tables, so a very energetic mixture may have no solution there.
 
 ## References
 
-[1] Gordon, S., and McBride, B. J. "Computer Program for Calculation of Complex Chemical Equilibrium Compositions and Applications. Part 1: Analysis." NASA Reference Publication 1311, 1994.
+[1] Gordon, S., and McBride, B. J. *Computer Program for Calculation of Complex Chemical Equilibrium Compositions and
+Applications. I. Analysis*. NASA Reference Publication 1311, 1994.
 
-[2] McBride, B. J., and Gordon, S. "Computer Program for Calculation of Complex Chemical Equilibrium Compositions and Applications. Part 2: Users Manual and Program Description." NASA Reference Publication 1311, 1996.
+[2] McBride, B. J., and Gordon, S. *Computer Program for Calculation of Complex Chemical Equilibrium Compositions and
+Applications. II. Users Manual and Program Description*. NASA Reference Publication 1311, 1996.

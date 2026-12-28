@@ -121,8 +121,7 @@ contains
   !   dwdr(i,j) = d omegadot(i) / d roi(j)     [1/s]
   !   dwdT(i)   = d omegadot(i) / d T          [kg/(m^3 s K)]
   !
-  ! Same table-derivative trick as ONERA_7_jac: kf and kb are linearly
-  ! interpolated in T from kf_tab / kb_tab, so dk/dT is a free table lookup.
+  ! kf, kb and their T-derivatives are interpolated from kf_tab / kb_tab, as in ONERA_7_jac.
   subroutine Frolov_nopressure_jac(roi, temp, dwdr, dwdT)
     use FLINT_Lib_Thermodynamic
     use FLINT_Lib_Chemistry_data
@@ -132,7 +131,7 @@ contains
     real(8), intent(out) :: dwdT(ns)
     ! Local
     real(8) :: coi(ns), Tdiff
-    integer :: is, T_i, j
+    integer :: is, T_i, Tint(2), j
     real(8) :: kf, kb, dkf_dT, dkb_dT
     real(8) :: dnet_dc(ns), dnet_dT_r
     real(8) :: dwdr_c(ns, ns)
@@ -149,11 +148,11 @@ contains
 
     T_i   = int(temp)
     Tdiff = temp - T_i
+    Tint(1) = T_i
+    Tint(2) = T_i + 1
 
-    kf     = kf_tab(T_i  , 1) + Tdiff * (kf_tab(T_i+1, 1) - kf_tab(T_i, 1))
-    kb     = kb_tab(T_i  , 1) + Tdiff * (kb_tab(T_i+1, 1) - kb_tab(T_i, 1))
-    dkf_dT = kf_tab(T_i+1, 1) - kf_tab(T_i, 1)
-    dkb_dT = kb_tab(T_i+1, 1) - kb_tab(T_i, 1)
+    call f_kf_deriv(1,Tint,Tdiff,kf,dkf_dT)
+    call f_kb_deriv(1,Tint,Tdiff,kb,dkb_dT)
 
     ! d(net_rate)/d coi(j) for reaction 1:
     !   net_rate = kf * c(3)^2 * c(1) - kb * c(2)^2

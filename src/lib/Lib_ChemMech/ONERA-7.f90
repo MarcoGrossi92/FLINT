@@ -95,8 +95,7 @@ end subroutine ONERA_7
 !
 ! Convention matches ONERA_7 above:
 !   - coi(s) = roi(s) / Wm_tab(s)                        [kmol/m^3]
-!   - rates linearly interpolated in T from kf_tab/kb_tab tables, so
-!     dkf/dT = kf_tab(T_i+1,r) - kf_tab(T_i,r) is a free table lookup
+!   - rates and their T-derivatives interpolated from kf_tab/kb_tab (f_kf_deriv, f_kb_deriv)
 !   - third-body efficiencies for reactions 11..14:
 !     epsM = [1, 12, 2.5, 1, 1, 1, 1] (matches the hand-written M expression
 !     used in the RHS above; do NOT change without updating ONERA_7).
@@ -111,7 +110,7 @@ real(8), intent(out) :: dwdT(ns)
 
 ! Local
 real(8) :: coi(ns), Tdiff
-integer :: T_i, j
+integer :: T_i, Tint(2), j
 real(8) :: kf_r(14), kb_r(14)
 real(8) :: dkf_dT(14), dkb_dT(14)
 real(8) :: M, dM_dc(ns)
@@ -132,15 +131,13 @@ do j = 1, ns
 enddo
 T_i   = int(temp)
 Tdiff = temp - T_i
+Tint(1) = T_i
+Tint(2) = T_i + 1
 
 ! 2) Forward/backward rate constants and their T-derivatives -----------------
-!    f_k(r) = kf_tab(T_i,r) + Tdiff*(kf_tab(T_i+1,r) - kf_tab(T_i,r))
-!    so dk/dT = kf_tab(T_i+1,r) - kf_tab(T_i,r)  (linear interp slope)
 do j = 1, 14
-  kf_r(j)   =  kf_tab(T_i  ,j) + Tdiff*(kf_tab(T_i+1,j) - kf_tab(T_i,j))
-  kb_r(j)   =  kb_tab(T_i  ,j) + Tdiff*(kb_tab(T_i+1,j) - kb_tab(T_i,j))
-  dkf_dT(j) =  kf_tab(T_i+1,j) - kf_tab(T_i,j)
-  dkb_dT(j) =  kb_tab(T_i+1,j) - kb_tab(T_i,j)
+  call f_kf_deriv(j,Tint,Tdiff,kf_r(j),dkf_dT(j))
+  call f_kb_deriv(j,Tint,Tdiff,kb_r(j),dkb_dT(j))
 enddo
 
 ! 3) Third-body M and its derivatives ----------------------------------------

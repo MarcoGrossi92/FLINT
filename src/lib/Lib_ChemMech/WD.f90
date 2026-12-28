@@ -138,7 +138,92 @@
     !omegadot(5)=Wm_tab(5)*(prod1-prod2+prod3)
 
   end subroutine OSK
-  
 
+! Analytical Jacobian of WD, written by utils/yaml2flint.py --jacobian
+subroutine WD_jac(roi,temp,dwdr,dwdT)
+use FLINT_Lib_Thermodynamic
+use FLINT_Lib_Chemistry_data
+implicit none
+real(8), intent(in)  :: roi(ns), temp
+real(8), intent(out) :: dwdr(ns,ns)
+real(8), intent(out) :: dwdT(ns)
 
+real(8) :: coi(ns), inv_wm
+real(8) :: Tdiff
+integer :: is, i, j, T_i, Tint(2)
+real(8) :: dkf_T, dq_T, fp, kf, tmp
+real(8) :: fv(3)
+
+dwdr = 0.0d0
+dwdT = 0.0d0
+do is = 1, ns
+  coi(is) = roi(is)/Wm_tab(is)
+enddo
+T_i = int(temp)
+Tdiff = temp - T_i
+Tint(1) = T_i
+Tint(2) = T_i + 1
+! reac n. 1: CH4 + 1.5 O2 => CO + 2 H2O
+fv(1) = pow_order(coi(1),0.69999999999999996d0)
+fv(2) = pow_order(coi(2),0.80000000000000004d0)
+fp = fv(1)*fv(2)
+call f_kf_deriv(1,Tint,Tdiff,kf,dkf_T)
+tmp = kf*dpow_order(coi(1),0.69999999999999996d0)*fv(2)
+dwdr(1,1) = dwdr(1,1)-tmp
+dwdr(2,1) = dwdr(2,1)-1.5d0*tmp
+dwdr(4,1) = dwdr(4,1)+2.0d0*tmp
+dwdr(5,1) = dwdr(5,1)+tmp
+tmp = kf*dpow_order(coi(2),0.80000000000000004d0)*fv(1)
+dwdr(1,2) = dwdr(1,2)-tmp
+dwdr(2,2) = dwdr(2,2)-1.5d0*tmp
+dwdr(4,2) = dwdr(4,2)+2.0d0*tmp
+dwdr(5,2) = dwdr(5,2)+tmp
+dq_T = dkf_T*fp
+dwdT(1) = dwdT(1)-dq_T
+dwdT(2) = dwdT(2)-1.5d0*dq_T
+dwdT(4) = dwdT(4)+2.0d0*dq_T
+dwdT(5) = dwdT(5)+dq_T
+! reac n. 2: CO + H2O + 0.5 O2 => CO2 + H2O
+fv(1) = pow_order(coi(2),0.25d0)
+fv(2) = pow_order(coi(4),0.5d0)
+fv(3) = coi(5)
+fp = fv(1)*fv(2)*fv(3)
+call f_kf_deriv(2,Tint,Tdiff,kf,dkf_T)
+tmp = kf*dpow_order(coi(2),0.25d0)*fv(2)*fv(3)
+dwdr(2,2) = dwdr(2,2)-0.5d0*tmp
+dwdr(3,2) = dwdr(3,2)+tmp
+dwdr(5,2) = dwdr(5,2)-tmp
+tmp = kf*dpow_order(coi(4),0.5d0)*fv(1)*fv(3)
+dwdr(2,4) = dwdr(2,4)-0.5d0*tmp
+dwdr(3,4) = dwdr(3,4)+tmp
+dwdr(5,4) = dwdr(5,4)-tmp
+tmp = kf*fv(1)*fv(2)
+dwdr(2,5) = dwdr(2,5)-0.5d0*tmp
+dwdr(3,5) = dwdr(3,5)+tmp
+dwdr(5,5) = dwdr(5,5)-tmp
+dq_T = dkf_T*fp
+dwdT(2) = dwdT(2)-0.5d0*dq_T
+dwdT(3) = dwdT(3)+dq_T
+dwdT(5) = dwdT(5)-dq_T
+! reac n. 3: CO2 => CO + 0.5 O2
+call f_kf_deriv(3,Tint,Tdiff,kf,dkf_T)
+tmp = kf
+dwdr(2,3) = dwdr(2,3)+0.5d0*tmp
+dwdr(3,3) = dwdr(3,3)-tmp
+dwdr(5,3) = dwdr(5,3)+tmp
+dq_T = dkf_T*coi(3)
+dwdT(2) = dwdT(2)+0.5d0*dq_T
+dwdT(3) = dwdT(3)-dq_T
+dwdT(5) = dwdT(5)+dq_T
+! Apply uniform third-body / PLOG contributions and molecular-weight scaling
+do j = 1, 5
+  inv_wm = 1.0d0 / Wm_tab(j)
+  do i = 1, 5
+    dwdr(i,j) = (dwdr(i,j))*(Wm_tab(i)*inv_wm)
+  enddo
+enddo
+do i = 1, 5
+  dwdT(i) = dwdT(i)*Wm_tab(i)
+enddo
+end subroutine WD_jac
 end module WD_mod

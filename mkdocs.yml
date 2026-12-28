@@ -40,6 +40,10 @@ theme:
   icon:
     repo: fontawesome/brands/github
 
+# Kept out of the site: the script and the data behind the figures of the homepage
+exclude_docs: |
+  homepage/
+
 # Extensions
 markdown_extensions:
   - pymdownx.highlight:

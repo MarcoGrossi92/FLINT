@@ -1,4 +1,4 @@
-/* The figures of the homepage (docs/index.md), drawn from home-data.json: see utils/homepage/update_data.py.
+/* The figures of the homepage (docs/index.md), drawn from home-data.json: see docs/homepage/update_data.py.
    One function per figure, under its name in data-figure. Colours and text sizes: docs/stylesheets/home.css */
 (function () {
   "use strict";

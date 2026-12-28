@@ -9,10 +9,10 @@
 | `src/test/` | the test programs |
 | `test/` | the data of the tests, and their outputs |
 | `database/` | the mechanisms: the Cantera file of each one, and for some also the tables |
-| `utils/` | Python scripts: `yaml2flint.py`, the mechanism contract, the data of the home page |
+| `utils/` | Python scripts: `yaml2flint.py` and the mechanism contract |
 | `cmake/` | compiler flags, dependencies, installed package |
 | `examples/find_package/` | a small project that uses an installed FLINT |
-| `docs/` | these pages |
+| `docs/` | these pages; `docs/homepage/` has the script and the data behind the figures of the home page |
 | `lib/` | ORION, OSLO and Cantera, once CMake or Git has fetched them |
 | `bin/` | compiled programs |
 
@@ -54,5 +54,5 @@ Cantera is optional. It is a Git submodule in `lib/cantera`.
 ## The home page
 
 The text of the documentation's home page is in `docs/index.md`, its style in `docs/stylesheets/home.css` and its figures in
-`docs/javascripts/home.js`. The numbers in the figures are not typed by hand: `utils/homepage/update_data.py` writes them to
+`docs/javascripts/home.js`. The numbers in the figures are not typed by hand: `docs/homepage/update_data.py` writes them to
 `home-data.json` from the tables, the tests and the timings of the repository.

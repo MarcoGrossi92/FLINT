@@ -5,7 +5,7 @@ hide:
   - toc
 ---
 
-<!-- The figures: docs/javascripts/home.js, docs/stylesheets/home.css; their numbers: utils/homepage/update_data.py -->
+<!-- The figures: docs/javascripts/home.js, docs/stylesheets/home.css; their numbers: docs/homepage/update_data.py -->
 
 <div class="fl fl-hero" markdown>
 <div class="fl-hero__text" markdown>

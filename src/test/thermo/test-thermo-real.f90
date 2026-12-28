@@ -12,6 +12,7 @@ program test
   real(8) :: err_max, err_curr
   integer :: err, i_test, Np_tab, Nh_tab, i_valid, ii
   integer :: n_nonfinite, n_uncovered
+  integer :: n_bounds = 0   ! failed checks at the edges of the tables
   real(8), parameter :: err_max_tol = 0.5d0   ! [K], max |T(p, h(p, T)) - T| of the round trip
 
   ! Load data
@@ -87,6 +88,8 @@ program test
   end do
   write(*,'(A,ES12.3,A)') ' Max round-trip error: ', err_max, ' K'
 
+  call check_bounds()
+
   ! regression guard (CTest): 1.6e-1 K on test/thermo/INPUT, near 320 K
   if (n_nonfinite > 0 .or. n_uncovered > 0) then
     write(*,'(A,I0,A,I0,A)') ' Verdict -> fail (', n_nonfinite, ' non-finite round trips, ', n_uncovered, &
@@ -97,7 +100,60 @@ program test
     write(*,'(A,ES9.2,A)') ' Verdict -> fail (round-trip error above ', err_max_tol, ' K)'
     stop 1
   endif
+  if (n_bounds > 0) then
+    write(*,'(A,I0,A)') ' Verdict -> fail (', n_bounds, ' checks at the edges of the tables)'
+    stop 1
+  endif
   write(*,'(A)') ' Verdict -> pass'
+
+contains
+
+  !> At the edges of the tables ph2vars and pT2h give the nodes; outside they continue the nearest cell, without reading
+  !> beyond the tables, however far the state is; inside_fluid_tables tells the two apart.
+  subroutine check_bounds()
+    use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+    real(8) :: pmax, hmax, nan, x
+    integer :: n, m
+    n = ubound(T_tab,1); m = ubound(T_tab,2)
+    pmax = pmin + n*deltap; hmax = hmin + m*deltah
+    nan = ieee_value(1d0, ieee_quiet_nan)
+
+    call check('corners of the table', same(ph2vars(pmin, hmin, T_tab), T_tab(0,0)) .and. &
+      same(ph2vars(pmax, hmin, T_tab), T_tab(n,0)) .and. same(ph2vars(pmin, hmax, T_tab), T_tab(0,m)) .and. &
+      same(ph2vars(pmax, hmax, T_tab), T_tab(n,m)))
+    call check('one cell below and above', &
+      same(ph2vars(pmin - deltap, hmin, T_tab), 2*T_tab(0,0) - T_tab(1,0)) .and. &
+      same(ph2vars(pmax + deltap, hmin, T_tab), 2*T_tab(n,0) - T_tab(n-1,0)) .and. &
+      same(ph2vars(pmin, hmin - deltah, T_tab), 2*T_tab(0,0) - T_tab(0,1)) .and. &
+      same(ph2vars(pmin, hmax + deltah, T_tab), 2*T_tab(0,m) - T_tab(0,m-1)))
+    call check('far away (1e6 cells)', &
+      same(ph2vars(pmax + 1d6*deltap, hmin, T_tab), T_tab(n,0) + 1d6*(T_tab(n,0) - T_tab(n-1,0))) .and. &
+      same(ph2vars(pmin, hmin - 1d6*deltah, T_tab), T_tab(0,0) - 1d6*(T_tab(0,1) - T_tab(0,0))))
+    call check('pT2h at the edges and outside', same(pT2h(pmin, Tmin2(0)), h_tab2D(0,0)) .and. &
+      same(pT2h(pmin, Tmin2(0) + m*deltaT(0)), h_tab2D(0,m)) .and. &
+      same(pT2h(pmin, Tmin2(0) + (m+1)*deltaT(0)), 2*h_tab2D(0,m) - h_tab2D(0,m-1)) .and. &
+      same(pT2h(pmax, Tmin2(n)), h_tab2D(n,0)))
+    ! only that they return: an index out of the tables would stop a build with -fcheck=bounds
+    x = ph2vars(1d300, -1d300, T_tab) + ph2vars(nan, nan, T_tab) + pT2h(1d300, 1d300) + pT2h(nan, nan)
+    write(*,'(A,ES10.2)') ' states of 1e300 and not a number: read inside the tables, ', x
+    call check('inside_fluid_tables', inside_fluid_tables(pmin, hmin) .and. &
+      inside_fluid_tables(pmin + 0.5d0*n*deltap, hmin + 0.5d0*m*deltah) .and. &
+      .not. inside_fluid_tables(pmin - 1d-3*deltap, hmin) .and. .not. inside_fluid_tables(pmax + 1d-3*deltap, hmin) .and. &
+      .not. inside_fluid_tables(pmin, hmin - 1d-3*deltah) .and. .not. inside_fluid_tables(pmin, hmax + 1d-3*deltah) .and. &
+      .not. inside_fluid_tables(nan, hmin) .and. .not. inside_fluid_tables(pmin, nan))
+  end subroutine check_bounds
+
+  pure logical function same(a, b)
+    real(8), intent(in) :: a, b
+    same = abs(a - b) <= 1d-9*abs(b)
+  end function same
+
+  subroutine check(what, ok)
+    character(*), intent(in) :: what
+    logical, intent(in) :: ok
+    write(*,'(3A)') merge(' [ok]   ', ' [FAIL] ', ok), 'edges of the tables: ', what
+    if (.not. ok) n_bounds = n_bounds + 1
+  end subroutine check
 
 
 end program test

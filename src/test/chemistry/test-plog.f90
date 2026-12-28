@@ -374,12 +374,12 @@ contains
     wm_tab = [2.016d0, 31.998d0, 1.008d0, 15.999d0, 17.007d0, 18.015d0, 34.014d0, 28.014d0]
     Ri_tab = Runiv / wm_tab
     call execute_command_line('rm -rf plog/tmp-mis && cp -r plog/plog-basic plog/tmp-mis && ' // &
-      'sed -i "s/^temperatures 1000 1501/temperatures 1001 1501/" plog/tmp-mis/chemistry-Plog.dat')
+      'sed -i.bak "s/^temperatures 1000 1501/temperatures 1001 1501/" plog/tmp-mis/chemistry-Plog.dat')
     err = read_chemistry(folder='plog/tmp-mis', mech_name=mech_name)
     call verdict('refusal: T grid mismatch with Arrhenius -> ios = 6', err == 6)
     call free_chemistry_data()
 
-    ! 12. Explicit order on a falloff-Troe reaction is still refused -> ios = 2
+    ! 12. Explicit order on a falloff-Troe reaction: accepted, and set on the right reaction 
     deallocate(wm_tab, Ri_tab, species_names)
     ns = 7
     allocate(wm_tab(7), Ri_tab(7), species_names(7))
@@ -387,10 +387,11 @@ contains
     wm_tab = [2.016d0, 31.998d0, 18.015d0, 28.014d0, 1.008d0, 15.999d0, 17.007d0]
     Ri_tab = Runiv / wm_tab
     call execute_command_line('rm -rf plog/tmp-fo && cp -r stoich/stoich-troe plog/tmp-fo && ' // &
-      'sed -i "/^Reaction orders/,\$d" plog/tmp-fo/chemistry-info.txt && ' // &
-      'printf "Reaction orders\n1\n2 H2 1.0\n" >> plog/tmp-fo/chemistry-info.txt')
+      'sed -i.bak "/^Reaction orders/,\$d" plog/tmp-fo/chemistry-info.txt && ' // &
+      'printf "Reaction orders\n1\n2 H2 0.7\n" >> plog/tmp-fo/chemistry-info.txt')
     err = read_chemistry(folder='plog/tmp-fo', mech_name=mech_name)
-    call verdict('refusal: explicit order on falloff-Troe -> ios = 2', err == 2)
+    call verdict('explicit order on falloff-Troe accepted', err == 0)
+    if (err == 0) call verdict('explicit order on falloff-Troe: ord_troe_tab', abs(ord_troe_tab(1, count(rxn_type(1:2) == 1)) - 0.7d0) <= 0d0)
     call free_chemistry_data()
 
     call execute_command_line('rm -rf plog/tmp-uf plog/tmp-bad plog/tmp-mis plog/tmp-fo')

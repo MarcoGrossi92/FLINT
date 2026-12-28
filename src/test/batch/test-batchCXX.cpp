@@ -1,8 +1,13 @@
 // test-batchCXX: constant-volume batch reactor with Cantera (IdealGasReactor) for the cases of
 // test/batch/cases.txt, the counterpart of test-batchF. Run from test/batch:
 //   test-batchCXX                        asks for the mode, then runs every case
-//   test-batchCXX verification           every case, 1000 steps: <case>/batch-CXX.dat
-//   test-batchCXX performance            every case, 1 step: the times in comp-batch-cantera.dat
+//   test-batchCXX verification           every case, 1000 steps: <case>/batch-CXX.dat (time, temperature) and
+//                                        <case>/species-CXX.dat (time, mass fractions)
+//   test-batchCXX performance            every case, timed: comp-batch-cantera.dat (case, smallest and median CPU time
+//                                        of a run [s], final temperature from the initial temperature of the case
+//                                        [K]). The time of a run is the mean over 21 initial temperatures, as in
+//                                        test-batchF. Options: --rtol=<value>, --atol=<value> (default 1e-7, 1e-12),
+//                                        --calls=<n>: the run in n calls, with the integrator restarted at each one
 //   test-batchCXX --reference [case...]  the references of test-batchF check, reference/<case>.dat
 //                                        (every case, or the cases named), 1000 steps
 // Verification and references at rtol 1e-10, atol 1e-15: with an absolute tolerance of 1e-7 on the mass
@@ -13,7 +18,8 @@
 #include "cantera/zerodim.h"
 #include "cantera/base/global.h"
 #include <algorithm>
-#include <chrono>
+#include <cmath>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -80,11 +86,11 @@ std::string mechanismDir(const std::string& name)
     return "";
 }
 
-// Integrates one case and returns (time, T) at nsteps equal steps up to tend, and the wall time.
-std::vector<std::pair<double, double>> runCase(const BatchCase& c, int nsteps, double rtol, double atol,
-                                               double& elapsed)
+// Integrates one case and returns (time, T) at nsteps equal steps up to tend, and the CPU time.
+std::vector<std::pair<double, double>> runCase(const BatchCase& c, std::shared_ptr<Solution> sol, int nsteps,
+                                               double rtol, double atol, double& elapsed, bool restart = false,
+                                               std::ostream* species = nullptr)
 {
-    auto sol = newSolution(mechanismDir(c.name) + c.yaml);
     sol->thermo()->setState_TPY(c.T, c.p, c.composition);
     auto reactor = newReactorBase("IdealGasReactor", sol);
     ReactorNet sim(reactor);
@@ -95,14 +101,23 @@ std::vector<std::pair<double, double>> runCase(const BatchCase& c, int nsteps, d
     timeTemp.reserve(nsteps);
     double dt = c.tend / nsteps;
     double time = 0.0;
-    auto t0 = std::chrono::high_resolution_clock::now();
+    std::clock_t t0 = std::clock();
     for (int i = 0; i < nsteps; i++) {
+        if (restart && i > 0) {
+            sim.reinitialize();
+        }
         time += dt;
         sim.advance(time);
+        if (species) {
+            *species << time;
+            for (size_t k = 0; k < sol->thermo()->nSpecies(); k++) {
+                *species << " " << reactor->massFraction(k);
+            }
+            *species << "\n";
+        }
         timeTemp.emplace_back(time, reactor->temperature());
     }
-    auto t1 = std::chrono::high_resolution_clock::now();
-    elapsed = std::chrono::duration<double>(t1 - t0).count();
+    elapsed = double(std::clock() - t0) / CLOCKS_PER_SEC;
     return timeTemp;
 }
 
@@ -110,10 +125,25 @@ int main(int argc, char** argv)
 {
     const int nstepsVerification = 1000;
     const double rtolTight = 1e-10, atolTight = 1e-15;   // verification and references
-    const double rtolPerf = 1e-7, atolPerf = 1e-7;       // performance: the RT = AT of test-batchF
+    double rtolPerf = 1e-7, atolPerf = 1e-12;            // performance: RT and AT of test-batchF
+    int calls = 1;
 
     try {
         std::vector<std::string> args(argv + 1, argv + argc);
+        for (auto a = args.begin(); a != args.end();) {
+            if (a->rfind("--atol=", 0) == 0) {
+                atolPerf = std::stod(a->substr(7));
+                a = args.erase(a);
+            } else if (a->rfind("--rtol=", 0) == 0) {
+                rtolPerf = std::stod(a->substr(7));
+                a = args.erase(a);
+            } else if (a->rfind("--calls=", 0) == 0) {
+                calls = std::max(1, std::stoi(a->substr(8)));
+                a = args.erase(a);
+            } else {
+                ++a;
+            }
+        }
         std::string mode = args.empty() ? "" : args[0];
         if (mode.empty()) {
             int sim_type = 0;
@@ -136,7 +166,7 @@ int main(int argc, char** argv)
         }
         bool reference = (mode == "--reference");
         bool performance = (mode == "performance");
-        int nsteps = performance ? 1 : nstepsVerification;
+        int nsteps = performance ? calls : nstepsVerification;
         double rtol = performance ? rtolPerf : rtolTight;
         double atol = performance ? atolPerf : atolTight;
         std::vector<std::string> only(args.begin() + (args.empty() ? 0 : 1), args.end());
@@ -144,7 +174,7 @@ int main(int argc, char** argv)
         std::cout << "Running with nstep = " << nsteps << "\n";
 
         std::vector<BatchCase> cases = readCases("cases.txt");
-        std::vector<std::pair<std::string, double>> summaryData;
+        std::ostringstream summary;
         for (const auto& name : only) {
             bool found = false;
             for (const auto& c : cases) {
@@ -164,9 +194,54 @@ int main(int argc, char** argv)
                 continue;
             }
             double elapsed = 0;
-            auto timeTemp = runCase(c, nsteps, rtol, atol, elapsed);
+            auto sol = newSolution(mechanismDir(c.name) + c.yaml);
+            std::ostringstream species;
+            if (mode == "verification") {
+                species << "# time[s]";
+                for (const auto& name : sol->thermo()->speciesNames()) {
+                    species << " " << name;
+                }
+                species << "\n" << std::scientific << std::setprecision(8);
+            }
+            auto timeTemp = runCase(c, sol, nsteps, rtol, atol, elapsed, performance,
+                                    mode == "verification" ? &species : nullptr);
+            if (performance) {
+                // as test-batchF: nbatch batches of passes over nT0 initial temperatures, each of at least tbatch s;
+                // the time of a batch is the mean of its runs
+                const int nbatch = 5, nT0 = 21;
+                const double spreadT0 = 0.04;
+                const double tbatch = 0.05;
+                double Tmean = 0;              // of the final temperatures of a pass
+                auto pass = [&]() {
+                    double sum = 0;
+                    Tmean = 0;
+                    for (int k = 0; k < nT0; k++) {
+                        BatchCase cT = c;
+                        cT.T = c.T * (1 + spreadT0 * k / (nT0 - 1));
+                        Tmean += runCase(cT, sol, nsteps, rtol, atol, elapsed, true).back().second / nT0;
+                        sum += elapsed;
+                    }
+                    return sum;
+                };
+                int nrun = std::max(1, int(std::ceil(tbatch / std::max(pass(), 1e-6))));
+                std::vector<double> times;
+                for (int b = 0; b < nbatch; b++) {
+                    double sum = 0;
+                    for (int i = 0; i < nrun; i++) {
+                        sum += pass();
+                    }
+                    times.push_back(sum / (nrun * nT0));
+                }
+                std::sort(times.begin(), times.end());
+                elapsed = times[0];
+                summary << c.name << "\t" << std::scientific << times[0] << "\t" << times[nbatch / 2] << "\t"
+                        << std::fixed << std::setprecision(4) << timeTemp.back().second << "\t" << Tmean
+                        << std::setprecision(6) << "\n";
+            }
             std::cout << c.name << " Cantera-CXX time = " << std::scientific << elapsed << std::endl;
-            summaryData.emplace_back(c.name, elapsed);
+            if (performance) {
+                continue;
+            }
 
             std::string file;
             if (reference) {
@@ -175,6 +250,7 @@ int main(int argc, char** argv)
             } else {
                 std::filesystem::create_directories(c.name);
                 file = c.name + "/batch-CXX.dat";
+                std::ofstream(c.name + "/species-CXX.dat") << species.str();
             }
             std::ofstream out(file);
             if (reference) {
@@ -194,11 +270,8 @@ int main(int argc, char** argv)
             }
         }
 
-        if (!reference) {
-            std::ofstream summaryFile("comp-batch-cantera.dat");
-            for (const auto& [name, time] : summaryData) {
-                summaryFile << name << "\t" << std::scientific << time << "\n";
-            }
+        if (performance) {
+            std::ofstream("comp-batch-cantera.dat") << summary.str();
         }
 
         appdelete();

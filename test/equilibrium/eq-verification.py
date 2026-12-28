@@ -18,12 +18,12 @@ plt.rcParams.update({
     "svg.fonttype": "none",
 })
 
-# Run from test/equilibrium, after test-CEA: reference/<mechanism>.dat (Cantera, test-equilCXX) against
-# <mechanism>/FLINT-CEA.txt (test-CEA)
+# Run from test/equilibrium, after test-CEA and test-nozzle: reference/<mechanism>.dat (Cantera, test-equilCXX) against
+# <mechanism>/FLINT-CEA.txt (test-CEA), and reference/ZK-nozzle.dat against nozzle/FLINT-nozzle.dat (test-nozzle)
 root_dir = "./"
 output_dir = "../../docs/verification/images/"
 
-mechanisms = sorted(f[:-4] for f in os.listdir(os.path.join(root_dir, "reference")) if f.endswith(".dat"))
+mechanisms = sorted(f[:-4] for f in os.listdir(os.path.join(root_dir, "reference")) if f.endswith(".dat") and not f.endswith(("-species.dat", "-nozzle.dat")))
 
 # -------------------------------------------------------
 # Function to read two-column data file
@@ -94,4 +94,51 @@ for folder_name in mechanisms:
     plt.close(fig)
 
 
-    print(f"Processed {folder_name}")
+    # Largest relative difference from Cantera over the sweep: the table of docs/verification/index.md
+    error = max(abs(T/T_ref - 1) for T, T_ref in zip(flint_temp, ref_temp))
+    print(f"Processed {folder_name}: equilibrium temperature within {error:.1e}")
+
+
+# -------------------------------------------------------
+# The rocket nozzle, after the throat: temperature and specific impulse in vacuum
+# -------------------------------------------------------
+def read_nozzle(filepath):
+    """{name of the column: values}; the names are in the last line of comment"""
+    with open(filepath) as f:
+        lines = f.read().splitlines()
+    names = [line for line in lines if line.startswith("#")][-1].lstrip("# ").split()
+    rows = [[float(v) for v in line.split()] for line in lines if not line.startswith("#")]
+    return dict(zip(names, map(list, zip(*rows))))
+
+
+def temperature(d, flow, i):
+    return d["T_" + flow][i]
+
+
+def impulse(d, flow, i):
+    u = d["u_" + flow][i]
+    return (u + d["p_" + flow][i]/(d["rho"][i]*u))/9.80665
+
+
+if not os.path.exists("nozzle/FLINT-nozzle.dat"):
+    print("FLINT file nozzle/FLINT-nozzle.dat not found (run test-nozzle)")
+else:
+    ref, flint = read_nozzle("reference/ZK-nozzle.dat"), read_nozzle("nozzle/FLINT-nozzle.dat")
+    for name, quantity, label in (("temperature", temperature, "Temperature [K]"), ("impulse", impulse, "Specific impulse [s]")):
+        fig, ax = plt.subplots(figsize=(5, 4), facecolor="none")
+        ax.set_facecolor("none")
+        for flow, title, line in (("eq", "in equilibrium", "-"), ("fr", "frozen", "--")):
+            for d, series, style in ((ref, "Cantera", dict(color="gray", linestyle="None", marker="D", markersize=4)),
+                                     (flint, "FLINT", dict(color="green", linestyle=line))):
+                after = [i for i in range(len(d["rho"])) if d["u_" + flow][i] > d["a_" + flow][i]]
+                ax.plot([d["area_" + flow][i] for i in after], [quantity(d, flow, i) for i in after],
+                        label="Cantera" if series == "Cantera" and flow == "eq" else
+                              None if series == "Cantera" else f"FLINT, {title}", **style)
+        ax.set_xscale("log")
+        ax.set_xlabel("Area / area of the throat")
+        ax.set_ylabel(label)
+        ax.legend(fontsize=8)
+        ax.grid(True, alpha=0.3)
+        plt.savefig(os.path.join(output_dir, f"nozzle-{name}.svg"), bbox_inches="tight", transparent=True)
+        plt.close(fig)
+    print("Processed the nozzle")

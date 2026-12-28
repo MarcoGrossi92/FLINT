@@ -1,4 +1,4 @@
-! test-ytf: verify utils/YTF.py generated subroutines and analytical Jacobians (--jacobian):
+! test-ytf: verify utils/yaml2flint.py generated subroutines and analytical Jacobians (--jacobian):
 !  1. ytf_mix source routine against general and Cantera 3.x (Arrhenius rev/irrev, three-body
 !     efficiencies and specific collider, Troe with default_efficiency != 1 and fractional stoich,
 !     Lindemann irreversible with specific collider, PLOG duplicates and duplicate-P negative A,

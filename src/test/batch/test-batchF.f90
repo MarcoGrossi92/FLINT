@@ -1,15 +1,33 @@
-! test-batchF: constant-volume batch reactor with the dedicated routine (explicit), the general procedure
-! (general) and, built with Cantera, the Cantera rates (Cantera) for the cases of test/batch/cases.txt.
+! test-batchF: constant-volume batch reactor with the dedicated routine (explicit), the dedicated routine and its
+! analytical Jacobian (jacobian), the general procedure (general) and, built with Cantera, the Cantera rates (Cantera)
+! for the cases of test/batch/cases.txt.
 ! Run from test/batch:
 !   test-batchF                         asks for the mode, then runs every case
-!   test-batchF verification            every case, 1000 steps: <case>/batch-<backend>.dat (batch-verification.py)
-!   test-batchF performance             every case, 1 step: the times in comp-batch-<backend>.dat
+!   test-batchF verification            every case, 1000 steps: <case>/batch-<backend>.dat, time and temperature
+!                                       (batch-verification.py), and <case>/species-<backend>.dat, time and mass fractions
+!   test-batchF performance             every case, timed: comp-batch-<backend>.dat (case, smallest and median CPU time of
+!                                       a run [s], final temperature from the initial temperature of the case and mean
+!                                       final temperature of the timed runs [K]). No line if a run fails.
+!                                       The time of a run is the mean over 21 initial temperatures, from that of the
+!                                       case to 4% above: the number of steps of the integrator jumps by up to 50% with
+!                                       a small change of the initial state, and one run compares nothing.
+!                                       --calls=<n> splits the run in n calls of the integrator, which starts again at
+!                                       each one, as in a flow solver that splits transport and chemistry (default 1)
 !   test-batchF check <case>            one case, 1000 steps, against the Cantera reference
 !                                       reference/<case>.dat (written once by test-batchCXX --reference):
 !                                       final temperature, time of half the temperature rise, mean deviation,
-!                                       and general = explicit. Needs no Cantera at run time. Exit code 1 on failure.
+!                                       and general = explicit; the analytical Jacobian against differences along
+!                                       the run, and the run of H-radau5 with it. Needs no Cantera at run time.
+!                                       Exit code 1 on failure.
 !   test-batchF check <case> <folder>   the same, with the mechanism in <folder> in place of database/<case>/: an
 !                                       external mechanism (database/external/<family>/<case>/, see CMakeLists.txt)
+! Options, after the arguments: --solver=<name> an integrator of OSLO (default ros4, on which the tolerances of
+! check are set; cvode needs SUNDIALS), --rtol=<value> the relative tolerance (default 1e-7), --atol=<value> the
+! absolute tolerance (default 1e-7; performance 1e-12: at 1e-7 a run of one step passes over the ignition of
+! Gerlinger and Pelucchi, and its time means nothing), --smooth the rate tables with smooth_rate_tables (in
+! verification and performance the files of the series are then <series>Smooth).
+! The integrators that do not take a Jacobian from the caller (cvode of OSLO up to 1.1.2, the FATODE ones) have no
+! jacobian series: it would repeat the explicit one.
 ! The modes of every case skip a case whose mechanism is not in database/<case>/ (an external mechanism).
 ! Built with Cantera, the Cantera phase reads element-standard-entropies.yaml (the standard entropies of the
 ! elements) from the working directory, test/batch.
@@ -33,7 +51,13 @@ program test
   real(8), parameter :: tol_ign  = 2d-3   ! |t_half/t_half,ref - 1|, half the rise of T_ref  (9.2e-4, Pelucchi)
   real(8), parameter :: tol_L1   = 1d-3   ! mean |T - T_ref| / |rise of T_ref|              (2.1e-4, Pelucchi)
   real(8), parameter :: tol_gen  = 1d-5   ! max |T_general - T_explicit| / |rise of T_ref|  (1.8e-7, CORIA)
+  real(8), parameter :: tol_jac  = 1d-5   ! max |J - J_fd| / |J_fd| of an entry, above the round-off of J_fd
   integer, parameter :: nstep_verification = 1000, maxY = 16
+  ! performance: nbatch batches of runs, each of at least tbatch s of CPU time; the time of a batch is its mean
+  integer, parameter :: nbatch = 5
+  real(8), parameter :: tbatch = 0.05d0
+  integer, parameter :: nT0 = 21                ! initial temperatures of a timed run, T*(1 + spread_T0*(0 ... 1))
+  real(8), parameter :: spread_T0 = 0.04d0
 
   type :: batch_case
     character(64) :: name = '', yaml = ''
@@ -46,24 +70,19 @@ program test
 
   type(batch_case), allocatable :: cases(:)
   real(8), allocatable :: sp_Y(:), Y(:), RT(:), AT(:)
-  real(8)              :: timein, timeout, dt
-  integer              :: neq, nstep, ncase, c, sim_type, nfail
-  integer              :: iopt(3)
+  real(8)              :: timein, timeout, dt, atol = -1d0, rtol_run = 1d-7
+  integer              :: neq, nstep, ncase, c, sim_type, nfail, ncalls = 1
+  real(8), allocatable :: rho_run(:,:)          ! partial densities along the run (verification)
+  integer              :: iopt(3), njac = 0
   character(32)        :: solver, mech_name
   character(256)       :: mode, only, folder
   logical              :: check, found
 
-# if defined(SUNDIALS)
-  solver = 'cvode'
-# else
   solver = 'ros4'
-# endif
   iopt = 0
   iopt(1) = 1000000
 
-  call get_command_argument(1, mode)
-  call get_command_argument(2, only)
-  call get_command_argument(3, folder)
+  call read_arguments()
   if (mode == '') then
     write(*,*)'what kind of simulation do you want to run?'
     write(*,*)'1) verification'
@@ -79,18 +98,20 @@ program test
   endif
   check = (mode == 'check')
   if (.not.(check .or. mode == 'verification' .or. mode == 'performance') .or. (check .and. only == '')) then
-    write(*,'(A)') 'usage: test-batchF [verification | performance | check <case>]'
+    write(*,'(A)') 'usage: test-batchF [verification | performance | check <case> [folder]] [--solver=<name>] [--rtol=<value>] [--atol=<value>] [--calls=<n>] [--smooth]'
     stop 2
   endif
-  nstep = merge(1, nstep_verification, mode == 'performance')
+  nstep = merge(ncalls, nstep_verification, mode == 'performance')
+  if (atol < 0d0) atol = merge(1d-12, 1d-7, mode == 'performance')
 
   call read_cases('cases.txt')
 
   if (.not. check) then
-    open(unit=10, file='comp-batch-general.dat', status='replace', form='formatted')
-    open(unit=20, file='comp-batch-explicit.dat', status='replace', form='formatted')
+    open(unit=10, file='comp-batch-general'//suffix()//'.dat', status='replace', form='formatted')
+    open(unit=20, file='comp-batch-explicit'//suffix()//'.dat', status='replace', form='formatted')
+    open(unit=40, file='comp-batch-jacobian'//suffix()//'.dat', status='replace', form='formatted')
 # if defined (CANTERA)
-    open(unit=30, file='comp-batch-canteraFor.dat', status='replace', form='formatted')
+    if (.not. smooth_rate_tables) open(unit=30, file='comp-batch-canteraFor.dat', status='replace', form='formatted')
 # endif
   endif
 
@@ -118,6 +139,48 @@ program test
 
 contains
 
+  !> The positional arguments and the options --<name>=<value>
+  subroutine read_arguments()
+    character(256) :: arg
+    integer        :: i, npos, ios
+    mode = ''; only = ''; folder = ''
+    npos = 0
+    do i = 1, command_argument_count()
+      call get_command_argument(i, arg)
+      ios = 0
+      if (arg(1:9) == '--solver=') then
+        solver = arg(10:)
+      elseif (arg(1:7) == '--atol=') then
+        read(arg(8:),*,iostat=ios) atol
+      elseif (arg(1:7) == '--rtol=') then
+        read(arg(8:),*,iostat=ios) rtol_run
+      elseif (arg(1:8) == '--calls=') then
+        read(arg(9:),*,iostat=ios) ncalls
+        if (ncalls < 1) ios = 1
+      elseif (arg == '--smooth') then
+        smooth_rate_tables = .true.
+      elseif (arg(1:2) == '--') then
+        ios = 1
+      else
+        npos = npos + 1
+        if (npos == 1) mode = arg
+        if (npos == 2) only = arg
+        if (npos == 3) folder = arg
+      endif
+      if (ios /= 0) then
+        write(*,'(A)') '[FAIL] argument '//trim(arg)
+        stop 2
+      endif
+    enddo
+  end subroutine read_arguments
+
+  !> Of the files of a run with --smooth
+  function suffix()
+    character(:), allocatable :: suffix
+    suffix = ''
+    if (smooth_rate_tables) suffix = 'Smooth'
+  end function suffix
+
   !> The folder of the mechanism of a case: database/<case>/, or the folder given to check
   function mechanism_dir(name) result(dir)
     character(*), intent(in)  :: name
@@ -138,7 +201,7 @@ contains
   subroutine run_case(cs)
     type(batch_case), intent(in) :: cs
     character(:), allocatable    :: dir
-    real(8), allocatable         :: times(:), T_expl(:), T_gen(:)
+    real(8), allocatable         :: times(:), T_expl(:), T_gen(:), T_jac(:)
     integer                      :: k, i, err
 
     dir = mechanism_dir(cs%name)
@@ -154,7 +217,7 @@ contains
 
     neq = ns + 1
     allocate(Y(neq), sp_Y(ns), RT(neq), AT(neq))
-    allocate(times(nstep), T_expl(nstep), T_gen(nstep))
+    allocate(times(nstep), T_expl(nstep), T_gen(nstep), T_jac(nstep), rho_run(ns,nstep))
 
     sp_Y = 1d-20
     do k = 1, cs%nY
@@ -163,18 +226,39 @@ contains
       sp_Y(i) = cs%Yval(k)
     enddo
 
-    RT = 1d-7
-    AT = 1d-7
+    RT = rtol_run
+    AT = atol
     call setup_odesolver(N=neq,solver=solver,RT=RT,AT=AT,iopt=iopt)
     dt = cs%tend/nstep
 
 # if defined (CANTERA)
-    if (.not. check) call integrate(cs, 'Cantera', 'cantera', .true., 30, times, T_gen)
+    ! the rates of Cantera do not use the tables
+    if (.not. (check .or. smooth_rate_tables)) call integrate(cs, 'Cantera', 'cantera', .true., 30, times, T_gen)
 # endif
 
     !! Native with coded mechanism
     call Assign_Mechanism(mech_name)
+    call set_analytical_jacobian(.false.)
     call integrate(cs, 'explicit', 'explicit', .false., 20, times, T_expl)
+
+    !! The same with its analytical Jacobian, if the mechanism has one and the integrator takes it
+    if (associated(chemistry_jacobian)) then
+      call set_analytical_jacobian(.true.)
+      if (check) then
+        call check_jacobian(cs)
+        ! H-radau5 needs a tighter absolute tolerance than cvode for the same error, with or without the Jacobian
+        AT = min(atol, 1d-12)
+        call setup_odesolver(N=neq,solver='H-radau5',RT=RT,AT=AT,iopt=iopt)
+        call integrate(cs, 'jacobian (H-radau5)', 'jacobian', .false., 40, times, T_jac)
+        AT = atol
+        call setup_odesolver(N=neq,solver=solver,RT=RT,AT=AT,iopt=iopt)
+      elseif (takes_jacobian(cs)) then
+        call integrate(cs, 'jacobian', 'jacobian', .false., 40, times, T_jac)
+      else
+        write(*,'(A)') '[SKIP] '//trim(cs%name)//' jacobian: the integrator '//trim(solver)//' does not take a Jacobian'
+      endif
+      call set_analytical_jacobian(.false.)
+    endif
 
     !! Native without coded mechanism
     if (cs%general) then
@@ -182,9 +266,9 @@ contains
       call integrate(cs, 'general', 'general', .false., 10, times, T_gen)
     endif
 
-    if (check) call compare(cs, times, T_expl, T_gen)
+    if (check) call compare(cs, times, T_expl, T_gen, T_jac)
 
-    deallocate(Y, sp_Y, RT, AT, times, T_expl, T_gen)
+    deallocate(Y, sp_Y, RT, AT, times, T_expl, T_gen, T_jac, rho_run)
     deallocate(wm_tab); deallocate(Ri_tab)
     deallocate(h_tab); deallocate(cp_tab); deallocate(dcpi_tab); deallocate(s_tab)
     deallocate(species_names)
@@ -193,22 +277,37 @@ contains
     call free_chemistry_data()
   end subroutine run_case
 
-  !> Integrates the case from its initial state, writes <case>/batch-<file>.dat and the time to unit ucomp.
-  subroutine integrate(cs, label, file, cantera, ucomp, times, temps)
+  !> jac_native, counted
+  subroutine jac_counted(nz, time, Z, DFY, LDFY, RPAR, IPAR)
+    integer, intent(in)  :: nz, LDFY
+    real(8), intent(in)  :: time, Z(nz)
+    real(8), intent(out) :: DFY(LDFY,nz)
+    real(8), intent(in)  :: RPAR(*)
+    integer, intent(in)  :: IPAR(*)
+    njac = njac + 1
+    call jac_native(nz, time, Z, DFY, LDFY, RPAR, IPAR)
+  end subroutine jac_counted
+
+  !> Whether the integrator calls the Jacobian of the caller
+  logical function takes_jacobian(cs)
     type(batch_case), intent(in) :: cs
-    character(*), intent(in)     :: label, file
+    integer                      :: err
+    call initialize(cs)
+    timeout = cs%tend
+    njac = 0
+    call run_odesolver(neq,timein,timeout,Y,rhs_native,jac_counted,IJAC_chem,err)
+    takes_jacobian = njac > 0
+  end function takes_jacobian
+
+  !> The run: nstep steps from the initial state
+  subroutine advance(cs, label, cantera, times, temps)
+    type(batch_case), intent(in) :: cs
+    character(*), intent(in)     :: label
     logical, intent(in)          :: cantera
-    integer, intent(in)          :: ucomp
-    real(8), intent(out)         :: times(:), temps(:)
-    real(8)                      :: time1, time2
-    integer                      :: n, u, err
+    real(8), intent(inout)       :: times(:), temps(:)
+    integer                      :: n, err
 
     err = 0
-
-    call initialize(cs)
-    open(newunit=u, file=trim(cs%name)//'/batch-'//file//'.dat', status='replace', form='formatted')
-    temps = huge(1d0)
-    call cpu_time(time1)
     do n = 1, nstep
       timein = timeout; timeout = timeout+dt
       if (cantera) then
@@ -220,19 +319,182 @@ contains
       endif
       times(n) = timeout
       temps(n) = y(neq)
-      write(u,*) timeout, y(neq)
+      if (mode == 'verification') rho_run(:,n) = Y(1:ns)
       if (err < 0) then
         write(*,'(A,I0,A,ES12.5)') '[FAIL] '//trim(cs%name)//' '//label//': solver error ', err, ' at t = ', timeout
         nfail = nfail + 1
         exit
       endif
     enddo
-    call cpu_time(time2)
-    close(u)
+  end subroutine advance
 
-    write(*,*) trim(cs%name)//' '//label//' time =', time2-time1
-    if (.not. check) write(ucomp,*) trim(cs%name), time2-time1
+  !> Integrates the case from its initial state; writes <case>/batch-<file>.dat (not in performance, which repeats the
+  !> run) and the time to unit ucomp.
+  subroutine integrate(cs, label, file, cantera, ucomp, times, temps)
+    type(batch_case), intent(in) :: cs
+    character(*), intent(in)     :: label, file
+    logical, intent(in)          :: cantera
+    integer, intent(in)          :: ucomp
+    real(8), intent(out)         :: times(:), temps(:)
+    type(batch_case)             :: cs_T
+    real(8)                      :: time1, time2, tcase, tb(nbatch), x, T_end, T_mean
+    integer                      :: n, u, b, i, k, nrun, nfail0
+
+    times = 0d0
+    temps = huge(1d0)
+
+    if (mode /= 'performance') then
+      call initialize(cs)
+      call cpu_time(time1)
+      call advance(cs, label, cantera, times, temps)
+      call cpu_time(time2)
+      write(*,*) trim(cs%name)//' '//label//' time =', time2-time1
+      if (check) return
+      open(newunit=u, file=trim(cs%name)//'/batch-'//file//suffix()//'.dat', status='replace', form='formatted')
+      do n = 1, nstep
+        if (temps(n) < huge(1d0)) write(u,*) times(n), temps(n)
+      enddo
+      close(u)
+      open(newunit=u, file=trim(cs%name)//'/species-'//file//suffix()//'.dat', status='replace', form='formatted', recl=32*(ns+1))
+      write(u,'(*(A,1X))') '# time[s]', (trim(species_names(i)), i=1,ns)
+      do n = 1, nstep
+        if (temps(n) < huge(1d0)) write(u,'(*(ES16.8E3,1X))') times(n), rho_run(:,n)/sum(rho_run(:,n))
+      enddo
+      close(u)
+      return
+    endif
+
+    ! the first run is not timed (caches, the first check of the mechanism); it gives the final temperature of the case
+    nfail0 = nfail
+    call initialize(cs)
+    call advance(cs, label, cantera, times, temps)
+    if (nfail > nfail0) return
+    T_end = temps(nstep)
+    ! a pass: one run from each initial temperature. The pass b = 0 gives the number of passes of a batch
+    cs_T = cs
+    nrun = 1
+    do b = 0, nbatch
+      tcase = 0d0
+      T_mean = 0d0
+      do i = 1, nrun
+        do k = 1, nT0
+          cs_T%T = cs%T*(1d0 + spread_T0*real(k-1, 8)/real(nT0-1, 8))
+          call initialize(cs_T)
+          call cpu_time(time1)
+          call advance(cs_T, label, cantera, times, temps)
+          call cpu_time(time2)
+          tcase = tcase + time2 - time1
+          T_mean = T_mean + temps(nstep)
+          ! a run that stops early has no time (as in test-batchCXX, where Cantera throws)
+          if (nfail > nfail0) return
+        enddo
+      enddo
+      T_mean = T_mean/(nrun*nT0)
+      if (b == 0) then
+        nrun = max(1, ceiling(tbatch/max(tcase, 1d-6)))
+      else
+        tb(b) = tcase/(nrun*nT0)
+      endif
+    enddo
+    do b = 2, nbatch
+      x = tb(b)
+      do i = b-1, 1, -1
+        if (tb(i) <= x) exit
+        tb(i+1) = tb(i)
+      enddo
+      tb(i+1) = x
+    enddo
+    write(*,'(1X,A,2(A,ES11.4),A,F10.3)') trim(cs%name)//' '//label, ' time = ', tb(1), ' median ', tb((nbatch+1)/2), &
+      '  T_end = ', T_end
+    write(ucomp,'(1X,A,2ES14.6,2F12.4)') trim(cs%name), tb(1), tb((nbatch+1)/2), T_end, T_mean
   end subroutine integrate
+
+  !> The analytical Jacobian against central differences, at 20 states along the run of the case and at 3 temperatures
+  !> with every species present (a run may leave part of the reactions out: no carbon in the case of Cross)
+  subroutine check_jacobian(cs)
+    type(batch_case), intent(in) :: cs
+    real(8)                      :: J(neq,neq), Jfd(neq,neq), noise(neq,neq), RPAR(1), worst, e
+    integer                      :: kw, cw
+    integer                      :: IPAR(1), k, col, err, nstate
+    logical                      :: good
+
+    nstate = 20
+    RPAR = 0d0; IPAR = 0
+    worst = 0d0
+    good = .true.
+    call initialize(cs)
+    do k = 1, nstate + 3
+      if (k <= nstate) then
+        timein = timeout; timeout = k*cs%tend/nstate
+        call run_odesolver(neq,timein,timeout,Y,rhs_native,no_jacobian,0,err)
+      else
+        Y(neq) = 900.4d0 + 800d0*(k - nstate - 1)
+        Y(1:ns) = cs%p/(sum(Ri_tab)/ns*Y(neq))/ns
+      endif
+      call jac_native(neq, 0d0, Y, J, neq, RPAR, IPAR)
+      call differences(Y, Jfd, noise)
+      good = good .and. all(ieee_is_finite(J))
+      do col = 1, neq
+        ! no derivative at a density of zero with a fractional order
+        if (fractional_orders() .and. col < neq .and. Y(min(col,neq-1)) <= 0d0) cycle
+        ! entry by entry, what exceeds the round-off of the differences (noise)
+        e = maxval((abs(J(:,col)-Jfd(:,col)) - noise(:,col))/max(abs(Jfd(:,col)), abs(J(:,col)), tiny(1d0)))
+        if (e > worst) then; worst = e; kw = k; cw = col; endif
+      enddo
+    enddo
+    call verdict('jacobian: finite', good)
+    if (worst > tol_jac) write(*,'(A,2I4)') ' jacobian: the largest difference is at state, column', kw, cw
+    call verdict_value('jacobian vs differences', worst, tol_jac)
+  end subroutine check_jacobian
+
+  !> A mechanism with explicit orders, or (general = no in cases.txt) with orders known to its routine only
+  logical function fractional_orders()
+    fractional_orders = have_orders .or. .not. cases(c)%general
+  end function fractional_orders
+
+  !> Central differences of rhs_native. The step of a species is relative to the density of the mixture, not to its own
+  !> (as in jac_native_fd): the change of the rates would be below round-off for a species near zero. Smaller than its
+  !> own density where a fractional order may make the rate singular at zero. The step in temperature stays in one
+  !> interval of the 1 K tables.
+  !> noise: the round-off of the differences, from the terms that cancel in a rate (the gross rates are bounded by the
+  !> sum of |J| times the density of each species).
+  subroutine differences(Z, Jfd, noise)
+    real(8), intent(in)  :: Z(neq)
+    real(8), intent(out) :: Jfd(neq,neq), noise(neq,neq)
+    real(8)              :: Zp(neq), Fp(neq), Fm(neq), hs(neq), gross(neq), h
+    integer              :: k
+    do k = 1, neq
+      if (k < neq) then
+        h = 1d-6*sum(Z(1:neq-1))
+        if (fractional_orders() .and. Z(k) > 0d0) h = min(h, 1d-4*Z(k))
+      else
+        h = 0.5d0*min(Z(k)-floor(Z(k)), ceiling(Z(k))-Z(k))
+      endif
+      Zp = Z; Zp(k) = Z(k) + h
+      call rhs_native(neq, 0d0, Zp, Fp)
+      Zp = Z; Zp(k) = Z(k) - h
+      call rhs_native(neq, 0d0, Zp, Fm)
+      Jfd(:,k) = (Fp - Fm)/(2d0*h)
+      if (k == neq) then
+        ! a falloff rate is not linear between two rows: Richardson, with half the step
+        h = 0.5d0*h
+        Zp = Z; Zp(k) = Z(k) + h
+        call rhs_native(neq, 0d0, Zp, Fp)
+        Zp = Z; Zp(k) = Z(k) - h
+        call rhs_native(neq, 0d0, Zp, Fm)
+        Jfd(:,k) = (4d0*(Fp - Fm)/(2d0*h) - Jfd(:,k))/3d0
+      endif
+      hs(k) = h
+    enddo
+    gross = matmul(abs(Jfd(:,1:neq-1)), abs(Z(1:neq-1)))
+    ! the temperature equation: the enthalpies of the rates of the species, over rho cv
+    gross(neq) = sum(abs(h_tab(int(Z(neq)),:) - Ri_tab*Z(neq))*gross(1:neq-1)) &
+               / abs(sum(Z(1:neq-1)*(cp_tab(int(Z(neq)),:) - Ri_tab)))
+    do k = 1, neq
+      ! and a change of a rate below 1e-20 kg/(m3 s), as the least density of check_gas_state, is none
+      noise(:,k) = (10d0*epsilon(1d0)*gross + 1d-20)/hs(k)
+    enddo
+  end subroutine differences
 
   subroutine initialize(cs)
     type(batch_case), intent(in) :: cs
@@ -246,9 +508,9 @@ contains
   end subroutine initialize
 
   !> test-batchF check: the traces against reference/<case>.dat, general against explicit.
-  subroutine compare(cs, times, T_expl, T_gen)
+  subroutine compare(cs, times, T_expl, T_gen, T_jac)
     type(batch_case), intent(in) :: cs
-    real(8), intent(in)          :: times(:), T_expl(:), T_gen(:)
+    real(8), intent(in)          :: times(:), T_expl(:), T_gen(:), T_jac(:)
     real(8), allocatable         :: times_ref(:), T_ref(:)
     character(512)               :: line
     character(:), allocatable    :: file
@@ -279,6 +541,9 @@ contains
 
     rise = T_ref(nstep) - cs%T
     call check_trace('explicit', times_ref, T_ref, cs%T, rise, T_expl)
+    call Assign_Mechanism(mech_name)
+    if (associated(chemistry_jacobian)) &
+      call check_trace('explicit + jacobian (H-radau5)', times_ref, T_ref, cs%T, rise, T_jac)
     if (cs%general) then
       call check_trace('general', times_ref, T_ref, cs%T, rise, T_gen)
       call verdict_value('general = explicit, max |dT| / rise', maxval(abs(T_gen - T_expl))/abs(rise), tol_gen)

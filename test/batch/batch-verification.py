@@ -40,8 +40,19 @@ datasets = [
     ("batch-CXX.dat",      "Cantera",        {"color": "gray", "linestyle": "None", "marker": "D", "markevery": 50, "markersize": 4}),
     ("batch-cantera.dat",  "FLINT Cantera",  {"color": "orange", "linestyle": "--"}),
     ("batch-explicit.dat", "FLINT Explicit", {"color": "green", "linestyle": "-"}),
+    ("batch-jacobian.dat", "FLINT Explicit + Jacobian", {"color": "blue", "linestyle": ":"}),
     ("batch-general.dat",  "FLINT General",  {"color": "red", "linestyle": "-."}),
 ]
+
+def half_time(time, temp):
+    """Time of half the temperature rise, linear between two samples"""
+    half = 0.5*(temp[0] + temp[-1])
+    i = next(i for i, T in enumerate(temp) if T >= half)
+    return time[i-1] + (half - temp[i-1])*(time[i] - time[i-1])/(temp[i] - temp[i-1])
+
+
+# Largest relative differences from Cantera of the native series: the table of docs/verification/index.md
+errors = []
 
 for idx, folder_ in enumerate(folders):
     folder = folder_ + "/"
@@ -49,6 +60,7 @@ for idx, folder_ in enumerate(folders):
     fig, ax = plt.subplots(figsize=(5, 4), facecolor="none")
     ax.set_facecolor("none")
 
+    data = {}
     for file, label, style in datasets:
         filepath = os.path.join(folder, file)
         if not os.path.isfile(filepath):
@@ -69,6 +81,7 @@ for idx, folder_ in enumerate(folders):
                         continue
 
         ax.plot(time, temp, label=label, **style)
+        data[file] = (time, temp)
 
     # Apply custom ranges if specified for this folder
     folder_name = os.path.basename(folder_)
@@ -94,3 +107,13 @@ for idx, folder_ in enumerate(folders):
     plt.close(fig)
 
     print(f"Saved {out_file}")
+
+    native = [data[f"batch-{b}.dat"] for b in ("general", "explicit", "jacobian") if f"batch-{b}.dat" in data]
+    if native and "batch-CXX.dat" in data:
+        ref = data["batch-CXX.dat"]
+        errors.append((folder_name, max(abs(half_time(*d)/half_time(*ref) - 1) for d in native),
+                       max(abs(d[1][-1]/ref[1][-1] - 1) for d in native)))
+
+print(f"\n{'case':<14}{'ignition time':>14}{'final temperature':>20}")
+for case, dt, dT in errors:
+    print(f"{case:<14}{dt:>14.1e}{dT:>20.1e}")

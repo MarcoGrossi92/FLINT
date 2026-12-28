@@ -7,6 +7,9 @@
 #   tend     end time [s]; the run is sampled at 1000 equal steps (test-batchF verification and check)
 #   p, T     initial pressure [Pa] and temperature [K]
 #   Y        initial mass fractions, species:value (the other species start at 1e-20 in FLINT, at 0 in Cantera)
+# GRI-3.0 is not in the repository; from the root of FLINT, before the build:
+#   python3 utils/yaml2flint.py lib/cantera/data/gri30.yaml --name GRI-3.0 --jacobian -o database/GRI-3.0
+#   cp lib/cantera/data/gri30.yaml database/GRI-3.0/
 # The Cantera references of test-batchF check are reference/<case>.dat, written by test-batchCXX --reference:
 # regenerate them after a change to a line of this file.
 #
@@ -23,3 +26,4 @@ ZK            ZK.yaml            yes      2.0e-3   5.0e5    1300.0  CH4:0.2 O2:0
 TSR-GP-24     TSR-GP-24.yaml     yes      2.0e-3   5.0e5    1300.0  CH4:0.2 O2:0.8
 TSR-Rich-31   TSR-Rich-31.yaml   yes      5.0e-3   5.0e5    1300.0  CH4:0.2 O2:0.8
 Gerlinger     Gerlinger-9.yaml   yes      2.0e-4   1.0e5    1200.0  N2:0.745124 O2:0.226354 H2:0.028522
+GRI-3.0       gri30.yaml         yes      6.0e-3   1.0e5    1400.0  CH4:0.0552 O2:0.2201 N2:0.7247

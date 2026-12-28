@@ -40,6 +40,13 @@ contains
       LOGICAL converged
       CHARACTER(LEN=256) msg
 
+      ! Pressure of the entropies in the thermo tables [Pa]: Pp is in units of it, so that
+      ! ln(Pp) is zero there (it was 1 bar, for tables at 1 atm)
+      REAL*8, PARAMETER :: Pref = 101325.D0
+      ! Least mole fraction of a species in the first guess
+      REAL*8, PARAMETER :: xguess = 1.D-12
+      REAL*8 moles
+
       DATA smalno/1.E-6/,smnol/ - 13.815511/
 
       ! Lazy per-thread initialization for OpenMP thread safety:
@@ -74,7 +81,7 @@ contains
       Nspx   = Nspx_saved
       Nlm    = Nlm_saved
 
-      Vv = 1d05/rho
+      Vv = Pref/rho
       call CEA_initialize_local(T_in, rhoi_in/rho, B0p, Hsub0)
       B0 = B0p(:,2)
 
@@ -85,11 +92,17 @@ contains
       ! For near-equilibrium states this gives convergence in 1-3
       ! iterations with negligible correction, eliminating the O(1e-4)
       ! noise that accumulates over many time steps.
+      ! An absent species starts from a trace: from (almost) zero it weighs nothing
+      ! in the matrix, which is then singular to round-off.
       Npr = 0
       Enn = 0.0D0
+      moles = 0.0D0
+      do j = 1, Ng
+        moles = moles + MAX(rhoi_in(j), 0.0D0) / (rho * Mw(j))
+      end do
       do j = 1, Ng
         En(j,1) = rhoi_in(j) / (rho * Mw(j))
-        if (En(j,1) < 1.0D-30) En(j,1) = 1.0D-30
+        if (En(j,1) < xguess*moles) En(j,1) = xguess*moles
         Enln(j) = DLOG(En(j,1))
         Enn = Enn + En(j,1)
       end do
@@ -389,6 +402,12 @@ contains
             IF ( DABS(sum0).GT.0.5E-5 ) GOTO 500
             DO j = 1,Ng
               IF ( DABS(Deln(j))*En(j,Npt)/Totn(Npt).GT.0.5D-5 )GOTO 500
+! A species that grows: the test above weighs its change with the little there is of it (nothing,
+! below the cut), and took the unburnt gas for the equilibrium. Test the moles it is going to.
+              IF ( Deln(j).GT.0. ) THEN
+                sum1 = MIN(Enln(j)-Ennl+(1.D0-ambda)*Deln(j),1.D0)
+                IF ( DEXP(sum1)*(1.D0-DEXP(-Deln(j))).GT.0.5D-5 ) GOTO 500
+              ENDIF
             ENDDO
             IF ( DABS(dlnt).GT.1.D-04 ) GOTO 500
             IF ( Npr.NE.0 ) THEN

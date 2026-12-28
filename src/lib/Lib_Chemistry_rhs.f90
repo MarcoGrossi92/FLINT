@@ -12,7 +12,7 @@ module FLINT_Lib_Chemistry_rhs
   ! builds the Jacobian by finite differences and never touches it. Default 0, so
   ! behaviour is unchanged until a mechanism with a Jacobian opts in.
   integer :: IJAC_chem = 0
-  !> Policy for negative species partial densities in rhs_native and jac_native.
+  !> Policy for negative species partial densities in rhs_native, jac_native and rhs_cantera.
   !> .false. (default, matching Cantera): pass Z(1:ns) directly to chemistry_source
   !> and chemistry_jacobian without clipping to zero, avoiding the C^0 kink at
   !> Z(i) = 0 that corrupts finite-difference Jacobians and collapses step sizes
@@ -324,14 +324,15 @@ contains
       return
     end if
 
-    ! Avoid negative rho_i
-    do s = 1, ns
-      roi(s) = max(roi(s), 0.d0)
-    end do
+    ! As rhs_native, negative densities go to the rates unless clip_negative_concentrations. Not setState_TRY,
+    ! which would clip and normalise the mass fractions; 0: setMassFractions leaves them as they are.
+    if (clip_negative_concentrations) roi = max(roi, 0.d0)
     rho = sum(roi)
     Y = roi / rho
 
-    call setState_TRY(gas, T, rho, Y)
+    call setTemperature(gas, T)
+    call setMassFractions(gas, Y, 0)
+    call setDensity(gas, rho)
     call getNetProductionRates(gas, wdot)
     droic = wdot * wm_tab
 

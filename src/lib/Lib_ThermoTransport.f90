@@ -3,6 +3,7 @@ module FLINT_Lib_Thermodynamic
   implicit none
   public:: E0, H0
   public:: prim2cons, cons2prim
+  private:: table_cell
   !-----------------------------------------------------------------------------------------------------------------------------------
 
   character(len=128)      :: FLINT_phase_prefix=''
@@ -771,6 +772,8 @@ contains
 
   ! Real fluid properties interpolation function.
   ! The input variables are pressure and enthalpy, the output variable is the one stored in the table.
+  ! Outside the tables it continues the plane of the nearest cell, and never reads
+  ! beyond their nodes: ask inside_fluid_tables whether the value can be trusted.
   pure function ph2vars ( p, h, tab2D ) result(result)
     implicit none
 
@@ -784,8 +787,8 @@ contains
     real(8) :: A, B, C, D
     real(8) :: dist_p, dist_h
 
-    i = idint( (p - pmin) / deltap )
-    j = idint( (h - hmin) / deltah )
+    i = table_cell( (p - pmin) / deltap, ubound(tab2D,1) )
+    j = table_cell( (h - hmin) / deltah, ubound(tab2D,2) )
 
     Vij   = tab2D ( i   , j   )
     Viij  = tab2D ( i+1 , j   )
@@ -805,9 +808,37 @@ contains
   endfunction ph2vars
 
 
+  !> The cell, 0 .. n-1, of a table of nodes 0 .. n that holds the position x (in cells); the first or the last one
+  !> when x is outside. In 64 bits, as a state gone wrong can be more than 2**31 cells away; for a value that is not a
+  !> number the conversion gives any integer, and the bounds still hold.
+  elemental function table_cell ( x, n ) result(i)
+    implicit none
+    real(8), intent(in) :: x
+    integer, intent(in) :: n
+    integer :: i
+    i = int( max( 0_8, min( int(n-1,8), int(x,8) ) ) )
+  endfunction table_cell
+
+
+  !> True when (p, h) is within the real-fluid tables, edges included; false for a value that is not a number, and
+  !> when no table is loaded.
+  pure logical function inside_fluid_tables ( p, h ) result(inside)
+    implicit none
+    real(8), intent(in) :: p, h
+    ! exponent of a double all ones: infinite or not a number. By its bits, as -ffast-math drops the usual tests
+    integer(8), parameter :: ones = 2047_8
+    inside = .false.
+    if (.not. allocated(rho_tab)) return
+    if (ibits(transfer(p, 0_8), 52, 11) == ones .or. ibits(transfer(h, 0_8), 52, 11) == ones) return
+    inside = p >= pmin .and. p <= pmin + ubound(rho_tab,1)*deltap .and. &
+             h >= hmin .and. h <= hmin + ubound(rho_tab,2)*deltah
+  endfunction inside_fluid_tables
+
+
   ! Interpolate enthalpy at (p, T) from inverse table h_tab2D.
   ! T grid is uniform per-row (Tmin2(i), deltaT(i)), p grid is uniform global.
   ! Interpolate in T on rows i and i+1 separately, then in p.
+  ! Outside the table it continues the nearest cell, as ph2vars.
   pure function pT2h ( p, T ) result(result)
     implicit none
     real(8), intent(in) :: p, T
@@ -816,14 +847,14 @@ contains
     real(8) :: alpha_p, alpha_T_lo, alpha_T_hi     ! fractional positions in [0,1] within each interval
     real(8) :: h_lo, h_hi                          ! enthalpy at (p_i, T) and (p_{i+1}, T)
 
-    i       = idint( (p - pmin) / deltap )
+    i       = table_cell( (p - pmin) / deltap, ubound(h_tab2D,1) )
     alpha_p = (p - pmin - i*deltap) / deltap
 
-    j_lo       = idint( (T - Tmin2(i)) / deltaT(i) )
+    j_lo       = table_cell( (T - Tmin2(i)) / deltaT(i), ubound(h_tab2D,2) )
     alpha_T_lo = (T - Tmin2(i) - j_lo*deltaT(i)) / deltaT(i)
     h_lo = (1.d0 - alpha_T_lo) * h_tab2D(i, j_lo) + alpha_T_lo * h_tab2D(i, j_lo+1)
 
-    j_hi       = idint( (T - Tmin2(i+1)) / deltaT(i+1) )
+    j_hi       = table_cell( (T - Tmin2(i+1)) / deltaT(i+1), ubound(h_tab2D,2) )
     alpha_T_hi = (T - Tmin2(i+1) - j_hi*deltaT(i+1)) / deltaT(i+1)
     h_hi = (1.d0 - alpha_T_hi) * h_tab2D(i+1, j_hi) + alpha_T_hi * h_tab2D(i+1, j_hi+1)
 

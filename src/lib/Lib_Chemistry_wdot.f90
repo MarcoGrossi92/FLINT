@@ -90,17 +90,21 @@ contains
 
     select case(mad_world)
     case('WD')
-      chemistry_source => WD
+      chemistry_source   => WD
+      chemistry_jacobian => WD_jac
     case('JLR-Nasuti')
       chemistry_source => JLR
     case('Frassoldati')
       chemistry_source => Frassoldati
     case('Smooke')
-      chemistry_source => smooke
+      chemistry_source   => smooke
+      chemistry_jacobian => smooke_jac
     case('CORIA-CNRS')
-      chemistry_source => coria
+      chemistry_source   => coria
+      chemistry_jacobian => coria_jac
     case('ZK')
-      chemistry_source => ZK
+      chemistry_source   => ZK
+      chemistry_jacobian => ZK_jac
     case('CoronettiC4H6')
       chemistry_source => Coronetti
     case('CKJLR-10sp')
@@ -114,13 +118,17 @@ contains
     case('Nassini')
       chemistry_source => Nassini_4
     case('Troyes')
-      chemistry_source => troyes
+      chemistry_source   => troyes
+      chemistry_jacobian => troyes_jac
     case('Ecker')
-      chemistry_source => ecker
+      chemistry_source   => ecker
+      chemistry_jacobian => ecker_jac
     case('Cross')
-      chemistry_source => cross
+      chemistry_source   => cross
+      chemistry_jacobian => cross_jac
     case('Pelucchi')
-      chemistry_source => pelucchi
+      chemistry_source   => pelucchi
+      chemistry_jacobian => pelucchi_jac
     case('WD-Andersen')
       chemistry_source => Andersen
     case('OSK')
@@ -136,7 +144,8 @@ contains
     case('FFCMy-12')
       chemistry_source => FFCMy_12
     case('Gerlinger-9')
-      chemistry_source => Gerlinger9
+      chemistry_source   => Gerlinger9
+      chemistry_jacobian => Gerlinger9_jac
 
     case default
       ! an external mechanism (database/external, module FLINT_Lib_Chemistry_external), else the general procedure
@@ -358,118 +367,19 @@ contains
       enddo
     enddo
 
-    ! Loop over falloff-Troe reactions
+    ! Falloff reactions: the third body is in the rate
     do ir = 1, nrc_troe
-      if (sp_troe%has_tb(ir)) then
-        coM = sp_troe%tb_base(ir) * ctot
-        do idx = sp_troe%tb_ptr(ir), sp_troe%tb_ptr(ir + 1) - 1
-          coM = coM + sp_troe%tb_delta(idx) * coi(sp_troe%tb_sp(idx))
-        enddo
-      else
-        coM = 1.d0
-      endif
-
-      k = f_k_troe(ir, Tint, Tdiff, coM)
-      prod_fwd = 1.0d0
-      do idx = sp_troe%fwd_ptr(ir), sp_troe%fwd_ptr(ir + 1) - 1
-        c = coi(sp_troe%fwd_sp(idx))
-        select case (sp_troe%fwd_kind(idx))
-        case (1)
-          prod_fwd = prod_fwd * c
-        case (2)
-          prod_fwd = prod_fwd * (c * c)
-        case (3)
-          prod_fwd = prod_fwd * (c * c * c)
-        case default
-          prod_fwd = prod_fwd * pow_order(c, sp_troe%fwd_ord(idx))
-        end select
-      enddo
-      rate_fwd = k(1) * prod_fwd
-
-      if (abs(k(2)) > 0d0) then
-        prod_rev = 1.0d0
-        do idx = sp_troe%rev_ptr(ir), sp_troe%rev_ptr(ir + 1) - 1
-          c = coi(sp_troe%rev_sp(idx))
-          select case (sp_troe%rev_kind(idx))
-          case (1)
-            prod_rev = prod_rev * c
-          case (2)
-            prod_rev = prod_rev * (c * c)
-          case (3)
-            prod_rev = prod_rev * (c * c * c)
-          case default
-            prod_rev = prod_rev * pow_order(c, sp_troe%rev_ord(idx))
-          end select
-        enddo
-        rate_rev = k(2) * prod_rev
-      else
-        rate_rev = 0.0d0
-      endif
-      net_rate = rate_fwd - rate_rev
-
-      do idx = sp_troe%net_ptr(ir), sp_troe%net_ptr(ir + 1) - 1
-        is = sp_troe%net_sp(idx)
-        omegadot(is) = omegadot(is) + sp_troe%net_dnu(idx) * net_rate
-      enddo
+      call add_rates(sp_troe, ir, f_k_troe(ir, Tint, Tdiff, third_body(sp_troe, ir)))
     enddo
-
-    ! Loop over falloff-Lindemann reactions
     do ir = 1, nrc_lindemann
-      if (sp_lind%has_tb(ir)) then
-        coM = sp_lind%tb_base(ir) * ctot
-        do idx = sp_lind%tb_ptr(ir), sp_lind%tb_ptr(ir + 1) - 1
-          coM = coM + sp_lind%tb_delta(idx) * coi(sp_lind%tb_sp(idx))
-        enddo
-      else
-        coM = 1.d0
-      endif
-
-      k = f_k_lindemann(ir, Tint, Tdiff, coM)
-      prod_fwd = 1.0d0
-      do idx = sp_lind%fwd_ptr(ir), sp_lind%fwd_ptr(ir + 1) - 1
-        c = coi(sp_lind%fwd_sp(idx))
-        select case (sp_lind%fwd_kind(idx))
-        case (1)
-          prod_fwd = prod_fwd * c
-        case (2)
-          prod_fwd = prod_fwd * (c * c)
-        case (3)
-          prod_fwd = prod_fwd * (c * c * c)
-        case default
-          prod_fwd = prod_fwd * pow_order(c, sp_lind%fwd_ord(idx))
-        end select
-      enddo
-      rate_fwd = k(1) * prod_fwd
-
-      if (abs(k(2)) > 0d0) then
-        prod_rev = 1.0d0
-        do idx = sp_lind%rev_ptr(ir), sp_lind%rev_ptr(ir + 1) - 1
-          c = coi(sp_lind%rev_sp(idx))
-          select case (sp_lind%rev_kind(idx))
-          case (1)
-            prod_rev = prod_rev * c
-          case (2)
-            prod_rev = prod_rev * (c * c)
-          case (3)
-            prod_rev = prod_rev * (c * c * c)
-          case default
-            prod_rev = prod_rev * pow_order(c, sp_lind%rev_ord(idx))
-          end select
-        enddo
-        rate_rev = k(2) * prod_rev
-      else
-        rate_rev = 0.0d0
-      endif
-      net_rate = rate_fwd - rate_rev
-
-      do idx = sp_lind%net_ptr(ir), sp_lind%net_ptr(ir + 1) - 1
-        is = sp_lind%net_sp(idx)
-        omegadot(is) = omegadot(is) + sp_lind%net_dnu(idx) * net_rate
-      enddo
+      call add_rates(sp_lind, ir, f_k_lindemann(ir, Tint, Tdiff, third_body(sp_lind, ir)))
+    enddo
+    do ir = 1, nrc_sri
+      call add_rates(sp_sri, ir, f_k_sri(ir, Tint, Tdiff, third_body(sp_sri, ir)))
     enddo
 
-    ! Loop over pressure-dependent Arrhenius (PLOG) reactions
-    if (nrc_plog > 0) then
+    ! Pressure-dependent reactions (PLOG, Chebyshev): the third body, if any, multiplies the rate
+    if (nrc_plog + nrc_cheb > 0) then
       ! Ideal-gas pressure from molar concentrations [kmol/m^3] and temperature [K] -> [Pa]
       pres = ctot * Runiv * temp
       if (pres > 0d0) then
@@ -479,53 +389,72 @@ contains
       endif
       do ir = 1, nrc_plog
         k = f_k_plog(ir, Tint, Tdiff, lnp)
-        prod_fwd = 1.0d0
-        do idx = sp_plog%fwd_ptr(ir), sp_plog%fwd_ptr(ir + 1) - 1
-          c = coi(sp_plog%fwd_sp(idx))
-          select case (sp_plog%fwd_kind(idx))
-          case (1)
-            prod_fwd = prod_fwd * c
-          case (2)
-            prod_fwd = prod_fwd * (c * c)
-          case (3)
-            prod_fwd = prod_fwd * (c * c * c)
-          case default
-            prod_fwd = prod_fwd * pow_order(c, sp_plog%fwd_ord(idx))
-          end select
-        enddo
-        rate_fwd = k(1) * prod_fwd
-
-        if (abs(k(2)) > 0d0) then
-          prod_rev = 1.0d0
-          do idx = sp_plog%rev_ptr(ir), sp_plog%rev_ptr(ir + 1) - 1
-            c = coi(sp_plog%rev_sp(idx))
-            select case (sp_plog%rev_kind(idx))
-            case (1)
-              prod_rev = prod_rev * c
-            case (2)
-              prod_rev = prod_rev * (c * c)
-            case (3)
-              prod_rev = prod_rev * (c * c * c)
-            case default
-              prod_rev = prod_rev * pow_order(c, sp_plog%rev_ord(idx))
-            end select
-          enddo
-          rate_rev = k(2) * prod_rev
-        else
-          rate_rev = 0.0d0
-        endif
-        net_rate = rate_fwd - rate_rev
-
-        do idx = sp_plog%net_ptr(ir), sp_plog%net_ptr(ir + 1) - 1
-          is = sp_plog%net_sp(idx)
-          omegadot(is) = omegadot(is) + sp_plog%net_dnu(idx) * net_rate
-        enddo
+        if (sp_plog%has_tb(ir)) k = k * third_body(sp_plog, ir)
+        call add_rates(sp_plog, ir, k)
+      enddo
+      do ir = 1, nrc_cheb
+        k = f_k_chebyshev(ir, Tint, Tdiff, lnp)
+        if (sp_cheb%has_tb(ir)) k = k * third_body(sp_cheb, ir)
+        call add_rates(sp_cheb, ir, k)
       enddo
     endif
 
     do is = 1, ns
       omegadot(is) = omegadot(is) * Wm_tab(is)
     enddo
+
+  contains
+
+    !> Third-body concentration of reaction ir (1 without a third body)
+    pure function third_body(sp, ir) result(coM)
+      type(rxn_sparse_t), intent(in) :: sp
+      integer, intent(in) :: ir
+      real(8) :: coM
+      integer :: idx
+      coM = 1.d0
+      if (.not. sp%has_tb(ir)) return
+      coM = sp%tb_base(ir) * ctot
+      do idx = sp%tb_ptr(ir), sp%tb_ptr(ir + 1) - 1
+        coM = coM + sp%tb_delta(idx) * coi(sp%tb_sp(idx))
+      enddo
+    end function third_body
+
+    !> Add reaction ir with the rate coefficients k (forward, backward) to omegadot
+    subroutine add_rates(sp, ir, k)
+      type(rxn_sparse_t), intent(in) :: sp
+      integer, intent(in) :: ir
+      real(8), intent(in) :: k(2)
+      integer :: idx
+      real(8) :: net
+      net = k(1) * product_of(sp%fwd_ptr(ir), sp%fwd_ptr(ir + 1) - 1, sp%fwd_sp, sp%fwd_kind, sp%fwd_ord)
+      if (abs(k(2)) > 0d0) &
+        net = net - k(2) * product_of(sp%rev_ptr(ir), sp%rev_ptr(ir + 1) - 1, sp%rev_sp, sp%rev_kind, sp%rev_ord)
+      do idx = sp%net_ptr(ir), sp%net_ptr(ir + 1) - 1
+        omegadot(sp%net_sp(idx)) = omegadot(sp%net_sp(idx)) + sp%net_dnu(idx) * net
+      enddo
+    end subroutine add_rates
+
+    !> Product of the concentrations raised to their orders, entries i1..i2 of a sparse list
+    pure function product_of(i1, i2, isp, kind_, ord) result(p)
+      integer, intent(in) :: i1, i2, isp(:), kind_(:)
+      real(8), intent(in) :: ord(:)
+      real(8) :: p, c
+      integer :: idx
+      p = 1.0d0
+      do idx = i1, i2
+        c = coi(isp(idx))
+        select case (kind_(idx))
+        case (1)
+          p = p * c
+        case (2)
+          p = p * (c * c)
+        case (3)
+          p = p * (c * c * c)
+        case default
+          p = p * pow_order(c, ord(idx))
+        end select
+      enddo
+    end function product_of
 
   end subroutine general
 

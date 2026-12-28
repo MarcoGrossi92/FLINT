@@ -24,6 +24,7 @@
 ! 3 -> thermo file not found
 ! 4 -> thermo file found but error reading
 ! 5 -> too many blocks in thermo file
+! 6 -> fewer than two pressures or two enthalpies
 !
 ! read_realfluid_transport ios map:
 ! 0 -> no error
@@ -476,6 +477,11 @@ contains
 
     if (size(orion%block) /= 1) then
       ios = 5
+      return
+    endif
+
+    if (orion%block(1)%Ni < 1 .or. orion%block(1)%Nj < 1) then
+      ios = 6
       return
     endif
 

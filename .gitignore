@@ -5,6 +5,7 @@ bin
 CMakePresets.json
 site
 .cache
+paper
 
 # Releases of ORION and OSLO selected by the configure
 deps.lock
@@ -16,3 +17,6 @@ lib/ORION
 database/external/*
 !database/external/README.md
 !database/external/TSR-Family
+
+# The mechanism of the batch case GRI-3.0, generated (test/batch/cases.txt)
+database/GRI-3.0

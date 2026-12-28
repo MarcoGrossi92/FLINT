@@ -1,114 +1,81 @@
 # FLINT — Fortran Library for INtegrated Thermochemistry
 
-FLINT is a lightweight, modular Fortran library for thermochemistry in reactive flow simulations.
+FLINT gives a Fortran flow solver the thermochemistry it needs: gas properties, chemical source terms and chemical
+equilibrium. Your solver calls it through one interface, and doesn't need to know which mechanism is behind it.
 
-It provides a clean interface to thermodynamic, transport, and chemical source term models, designed to integrate seamlessly into CFD solvers while keeping thermochemistry decoupled from CFD complexity.
+**[Documentation](https://marcogrossi92.github.io/FLINT/)** ·
+[Quick start](https://marcogrossi92.github.io/FLINT/getting-started/quick-start/) ·
+[API reference](https://marcogrossi92.github.io/FLINT/user/api/) ·
+[Comparison with Cantera](https://marcogrossi92.github.io/FLINT/verification/)
 
-Small but powerful — like the stone it’s named after — FLINT provides the spark for complex thermochemical simulations.
+## What it does
 
-## Why FLINT?
+- Properties of ideal-gas mixtures: specific heats, enthalpy, entropy, speed of sound, viscosity, conductivity, diffusion
+- Finite-rate kinetics, with Arrhenius, three-body, falloff, PLOG and Chebyshev reactions
+- Chemical equilibrium at constant energy and volume, with the algorithm of NASA CEA
 
-- **Decoupled thermochemistry**  
-  Develop and test chemical models independently of CFD solvers.
+Many mechanisms come with FLINT. If you have another one as a Cantera YAML file,
+[`utils/yaml2flint.py`](https://marcogrossi92.github.io/FLINT/user/input/yaml/) turns it into input files, a compiled routine and its
+analytical Jacobian.
 
-- **Modular & extensible**  
-  Plug in different chemistry, transport, or equilibrium models with minimal coupling.
+Cantera is not needed to run FLINT. You can build FLINT with it to compare the two.
 
-- **Optional Cantera backend**  
-  Access advanced kinetic models and validation when needed.
-
-- **Production-ready**  
-  Ships with a library of verified chemical mechanisms.
-
-- **Developer-friendly**  
-  Automated YAML-to-Fortran (YTF) code generation for mechanisms and models.
-
-## Capabilities
-
-- Ideal-gas thermodynamics
-- Real-fluid thermodynamics (pressure–enthalpy tables)
-- Transport properties (viscosity, thermal conductivity, diffusion)
-- Finite-rate chemical kinetics
-- Equilibrium chemistry
-- 0D reactors and source-term evaluation
-
-## A Taste of FLINT
-
-Thermochemistry setup in FLINT is explicit, modular, and solver-agnostic
+## An example
 
 ```fortran
-program taste_of_flint
+program first
+  use FLINT_Lib_Thermodynamic
   use FLINT_Load_ThermoTransport
   use FLINT_Load_Chemistry
+  use FLINT_Lib_Chemistry_wdot
   implicit none
-
+  character(len=64)    :: mech_name
+  real(8), allocatable :: rhoi(:), wdot(:)
   integer :: err
 
-  ! Load ideal-gas thermodynamics
-  err = read_idealgas_thermo(folder='WD/INPUT')
-  if (err /= 0) stop "Error loading thermodynamics"
+  err = read_idealgas_thermo('database/WD')
+  if (err /= 0) stop 'thermo'
+  err = read_chemistry('database/WD', mech_name)
+  if (err /= 0) stop 'chemistry'
+  call Assign_Mechanism(mech_name)
 
-  ! Load chemical mechanism
-  err = read_chemistry(folder='WD/INPUT')
-  if (err /= 0) stop "Error loading chemistry"
-
-end program taste_of_flint
+  allocate(rhoi(ns), wdot(ns))
+  rhoi = [0.05d0, 0.2d0, 1d-20, 1d-20, 1d-20]   ! CH4, O2, CO2, H2O, CO in kg/m3
+  call chemistry_source(rhoi, 1500d0, wdot)     ! kg/(m3 s)
+  print *, wdot
+end program first
 ```
 
-## Quick Start
+## Build it
+
+You need CMake 3.23 or newer, Git, a Fortran compiler (GNU or Intel) with its C and C++ compilers, BLAS and LAPACK.
 
 ```bash
 git clone https://github.com/MarcoGrossi92/FLINT.git
 cd FLINT
 ./install.sh build --compilers=gnu
+ctest --test-dir build -L quick
 ```
 
-The first configure fetches ORION and OSLO from GitHub. Cantera support is **optional** and disabled by default:
-`--use-cantera` builds Cantera 3.2.0 from the submodule `lib/cantera`.
+The first build downloads two libraries by the same author, ORION and OSLO.
 
-## Requirements
+To use FLINT from another CMake project, install it by adding `--prefix=/path/to/flint` to the build command. Then:
 
-* Fortran compiler (GNU or Intel)
-* CMake ≥ 3.23
-* Git, and network access at the first configure
-* Python ≥ 3.8 (optional, for utilities)
-* C compiler (for SUNDIALS support)
+```cmake
+find_package(FLINT CONFIG REQUIRED)
+target_link_libraries(your_target PRIVATE FLINT::FLINT)
+```
 
-Optional:
+`examples/find_package/` is a complete project of this kind.
+[Installation](https://marcogrossi92.github.io/FLINT/getting-started/installation/) has all the options, including the build with
+Cantera.
 
-* Python ≥ 3.10, SCons ≥ 4.0 and a C++ compiler, to build Cantera (`--use-cantera`); the Boost headers it needs are
-  downloaded when the machine has none
+## Help and contributions
 
-## Documentation
-
-📘 **Full documentation, theory, and examples:**
-[https://marcogrossi92.github.io/FLINT/](https://marcogrossi92.github.io/FLINT/)
-
-See the docs for:
-
-* Installation details
-* [API reference](https://marcogrossi92.github.io/FLINT/user/api/)
-* Examples and test cases
-* YAML-to-Fortran workflow
-
-## Getting Help
-
-Ask questions, report bugs and request features on the [issue tracker](https://github.com/MarcoGrossi92/FLINT/issues),
-which has a template for each.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). The changes of each release are in [CHANGELOG.md](CHANGELOG.md); FLINT
-follows [Semantic Versioning](https://marcogrossi92.github.io/FLINT/development/versioning/).
+If you have a question or found a bug, open an [issue](https://github.com/MarcoGrossi92/FLINT/issues). To send a change, read
+[CONTRIBUTING.md](CONTRIBUTING.md). What is new in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-GNU General Public License v3.0
-See [LICENSE](LICENSE).
-
-## Acknowledgments
-
-FLINT incorporates concepts and algorithms from:
-
-* **NASA CEA — Chemical Equilibrium with Applications**
-  [https://github.com/nasa/cea](https://github.com/nasa/cea)
+GNU General Public License v3.0: see [LICENSE.txt](LICENSE.txt). The equilibrium solver comes from
+[NASA CEA](https://github.com/nasa/cea).

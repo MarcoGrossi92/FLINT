@@ -118,17 +118,17 @@ def main():
     gas = ct.Solution(yaml_path)
     write_native_tables(gas, outdir, 1100, 1201, mech_name='ytf-mix', include_thermo=True)
 
-    # Generate Fortran modules with utils/YTF.py --jacobian
+    # Generate the Fortran modules
     f90_path = os.path.join(HERE, 'ytf_mix.f90')
     subprocess.check_call([
-        sys.executable, os.path.join(ROOT, 'utils', 'YTF.py'),
-        yaml_path, '-o', f90_path, '--name', 'ytf_mix', '--jacobian',
+        sys.executable, os.path.join(ROOT, 'utils', 'yaml2flint.py'),
+        yaml_path, '--no-input', '--source', f90_path, '--routine-name', 'ytf_mix', '--jacobian', '--force',
     ])
     coria_yaml = os.path.join(ROOT, 'database', 'CORIA', 'coria.yaml')
     coria_f90 = os.path.join(HERE, 'coria_ytf.f90')
     subprocess.check_call([
-        sys.executable, os.path.join(ROOT, 'utils', 'YTF.py'),
-        coria_yaml, '-o', coria_f90, '--name', 'coria_ytf', '--jacobian',
+        sys.executable, os.path.join(ROOT, 'utils', 'yaml2flint.py'),
+        coria_yaml, '--no-input', '--source', coria_f90, '--routine-name', 'coria_ytf', '--jacobian', '--force',
     ])
 
     X1 = {'H2': 0.15, 'O2': 0.10, 'H': 2e-3, 'O': 1e-3, 'OH': 3e-3, 'H2O': 0.12, 'H2O2': 5e-4, 'N2': 0.6235}

@@ -261,10 +261,8 @@ Tint(2) = T_i + 1
 ! reac n. 1: H2 + O <=> H + OH
 fp = (coi(1))*(coi(3))
 bp = (coi(2))*(coi(5))
-dkf_T = kf_tab(T_i+1,1) - kf_tab(T_i,1)
-kf = kf_tab(T_i,1) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,1) - kb_tab(T_i,1)
-kb = kb_tab(T_i,1) + Tdiff*dkb_T
+call f_kf_deriv(1,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(1,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(3)
 dwdr(1,1) = dwdr(1,1)-tmp
 dwdr(2,1) = dwdr(2,1)+tmp
@@ -293,10 +291,8 @@ dwdT(5) = dwdT(5)+dq_T
 ! reac n. 2: HO2 + O <=> O2 + OH
 fp = (coi(3))*(coi(7))
 bp = (coi(4))*(coi(5))
-dkf_T = kf_tab(T_i+1,2) - kf_tab(T_i,2)
-kf = kf_tab(T_i,2) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,2) - kb_tab(T_i,2)
-kb = kb_tab(T_i,2) + Tdiff*dkb_T
+call f_kf_deriv(2,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(2,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(7)
 dwdr(3,3) = dwdr(3,3)-tmp
 dwdr(4,3) = dwdr(4,3)+tmp
@@ -325,10 +321,8 @@ dwdT(7) = dwdT(7)-dq_T
 ! reac n. 3: CH3 + O <=> CH2O + H
 fp = (coi(3))*(coi(8))
 bp = (coi(2))*(coi(14))
-dkf_T = kf_tab(T_i+1,3) - kf_tab(T_i,3)
-kf = kf_tab(T_i,3) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,3) - kb_tab(T_i,3)
-kb = kb_tab(T_i,3) + Tdiff*dkb_T
+call f_kf_deriv(3,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(3,Tint,Tdiff,kb,dkb_T)
 tmp = -kb*coi(14)
 dwdr(2,2) = dwdr(2,2)+tmp
 dwdr(3,2) = dwdr(3,2)-tmp
@@ -357,10 +351,8 @@ dwdT(14) = dwdT(14)+dq_T
 ! reac n. 4: CH4 + O <=> CH3 + OH
 fp = (coi(3))*(coi(9))
 bp = (coi(5))*(coi(8))
-dkf_T = kf_tab(T_i+1,4) - kf_tab(T_i,4)
-kf = kf_tab(T_i,4) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,4) - kb_tab(T_i,4)
-kb = kb_tab(T_i,4) + Tdiff*dkb_T
+call f_kf_deriv(4,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(4,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(9)
 dwdr(3,3) = dwdr(3,3)-tmp
 dwdr(5,3) = dwdr(5,3)+tmp
@@ -389,10 +381,8 @@ dwdT(9) = dwdT(9)-dq_T
 ! reac n. 5: CO + O + M <=> CO2 + M
 fp = (coi(3))*(coi(10))
 M=sum(coi(1:17))+coi(1)+coi(4)*5.0d0+coi(6)*5.0d0+coi(9)+coi(10)*0.5d0+coi(11)*2.5d0+coi(16)*2.0d0
-dkf_T = kf_tab(T_i+1,5) - kf_tab(T_i,5)
-kf = kf_tab(T_i,5) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,5) - kb_tab(T_i,5)
-kb = kb_tab(T_i,5) + Tdiff*dkb_T
+call f_kf_deriv(5,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(5,Tint,Tdiff,kb,dkb_T)
 kfM = kf*M
 kbM = kb*M
 dq_M = kf*fp - kb*coi(11)
@@ -438,10 +428,8 @@ dwdT(11) = dwdT(11)+dq_T
 ! reac n. 6: CH2O + O <=> HCO + OH
 fp = (coi(3))*(coi(14))
 bp = (coi(5))*(coi(13))
-dkf_T = kf_tab(T_i+1,6) - kf_tab(T_i,6)
-kf = kf_tab(T_i,6) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,6) - kb_tab(T_i,6)
-kb = kb_tab(T_i,6) + Tdiff*dkb_T
+call f_kf_deriv(6,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(6,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(14)
 dwdr(3,3) = dwdr(3,3)-tmp
 dwdr(5,3) = dwdr(5,3)+tmp
@@ -514,10 +502,8 @@ dwdT(9) = dwdT(9)+dq_T
 ! reac n. 8: CH2O + O2 <=> HCO + HO2
 fp = (coi(4))*(coi(14))
 bp = (coi(7))*(coi(13))
-dkf_T = kf_tab(T_i+1,7) - kf_tab(T_i,7)
-kf = kf_tab(T_i,7) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,7) - kb_tab(T_i,7)
-kb = kb_tab(T_i,7) + Tdiff*dkb_T
+call f_kf_deriv(7,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(7,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(14)
 dwdr(4,4) = dwdr(4,4)-tmp
 dwdr(7,4) = dwdr(7,4)+tmp
@@ -546,10 +532,8 @@ dwdT(14) = dwdT(14)-dq_T
 ! reac n. 9: H + O2 + M <=> HO2 + M
 fp = (coi(2))*(coi(4))
 M=sum(coi(1:17))-coi(4)-coi(6)-coi(10)*0.25d0+coi(11)*0.5d0+coi(16)*0.5d0
-dkf_T = kf_tab(T_i+1,8) - kf_tab(T_i,8)
-kf = kf_tab(T_i,8) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,8) - kb_tab(T_i,8)
-kb = kb_tab(T_i,8) + Tdiff*dkb_T
+call f_kf_deriv(8,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(8,Tint,Tdiff,kb,dkb_T)
 kfM = kf*M
 kbM = kb*M
 dq_M = kf*fp - kb*coi(7)
@@ -591,10 +575,8 @@ dwdT(7) = dwdT(7)+dq_T
 ! reac n. 10: H + O2 + O2 <=> HO2 + O2
 fp = (coi(2))*(coi(4))
 M=coi(4)
-dkf_T = kf_tab(T_i+1,9) - kf_tab(T_i,9)
-kf = kf_tab(T_i,9) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,9) - kb_tab(T_i,9)
-kb = kb_tab(T_i,9) + Tdiff*dkb_T
+call f_kf_deriv(9,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(9,Tint,Tdiff,kb,dkb_T)
 kfM = kf*M
 kbM = kb*M
 dq_M = kf*fp - kb*coi(7)
@@ -617,10 +599,8 @@ dwdT(7) = dwdT(7)+dq_T
 ! reac n. 11: H + O2 + H2O <=> HO2 + H2O
 fp = (coi(2))*(coi(4))
 M=coi(6)
-dkf_T = kf_tab(T_i+1,10) - kf_tab(T_i,10)
-kf = kf_tab(T_i,10) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,10) - kb_tab(T_i,10)
-kb = kb_tab(T_i,10) + Tdiff*dkb_T
+call f_kf_deriv(10,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(10,Tint,Tdiff,kb,dkb_T)
 kfM = kf*M
 kbM = kb*M
 dq_M = kf*fp - kb*coi(7)
@@ -647,10 +627,8 @@ dwdT(7) = dwdT(7)+dq_T
 ! reac n. 12: H + O2 <=> O + OH
 fp = (coi(2))*(coi(4))
 bp = (coi(3))*(coi(5))
-dkf_T = kf_tab(T_i+1,11) - kf_tab(T_i,11)
-kf = kf_tab(T_i,11) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,11) - kb_tab(T_i,11)
-kb = kb_tab(T_i,11) + Tdiff*dkb_T
+call f_kf_deriv(11,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(11,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(4)
 dwdr(2,2) = dwdr(2,2)-tmp
 dwdr(3,2) = dwdr(3,2)+tmp
@@ -679,10 +657,8 @@ dwdT(5) = dwdT(5)+dq_T
 ! reac n. 13: H + HO2 <=> H2O + O
 fp = (coi(2))*(coi(7))
 bp = (coi(3))*(coi(6))
-dkf_T = kf_tab(T_i+1,12) - kf_tab(T_i,12)
-kf = kf_tab(T_i,12) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,12) - kb_tab(T_i,12)
-kb = kb_tab(T_i,12) + Tdiff*dkb_T
+call f_kf_deriv(12,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(12,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(7)
 dwdr(2,2) = dwdr(2,2)-tmp
 dwdr(3,2) = dwdr(3,2)+tmp
@@ -711,10 +687,8 @@ dwdT(7) = dwdT(7)-dq_T
 ! reac n. 14: H + H2O2 <=> H2 + HO2
 fp = (coi(2))*(coi(12))
 bp = (coi(1))*(coi(7))
-dkf_T = kf_tab(T_i+1,13) - kf_tab(T_i,13)
-kf = kf_tab(T_i,13) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,13) - kb_tab(T_i,13)
-kb = kb_tab(T_i,13) + Tdiff*dkb_T
+call f_kf_deriv(13,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(13,Tint,Tdiff,kb,dkb_T)
 tmp = -kb*coi(7)
 dwdr(1,1) = dwdr(1,1)+tmp
 dwdr(2,1) = dwdr(2,1)-tmp
@@ -743,10 +717,8 @@ dwdT(12) = dwdT(12)-dq_T
 ! reac n. 15: CH4 + H <=> CH3 + H2
 fp = (coi(2))*(coi(9))
 bp = (coi(1))*(coi(8))
-dkf_T = kf_tab(T_i+1,14) - kf_tab(T_i,14)
-kf = kf_tab(T_i,14) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,14) - kb_tab(T_i,14)
-kb = kb_tab(T_i,14) + Tdiff*dkb_T
+call f_kf_deriv(14,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(14,Tint,Tdiff,kb,dkb_T)
 tmp = -kb*coi(8)
 dwdr(1,1) = dwdr(1,1)+tmp
 dwdr(2,1) = dwdr(2,1)-tmp
@@ -823,10 +795,8 @@ dwdT(15) = dwdT(15)+dq_T
 ! reac n. 17: CH2O + H <=> H2 + HCO
 fp = (coi(2))*(coi(14))
 bp = (coi(1))*(coi(13))
-dkf_T = kf_tab(T_i+1,15) - kf_tab(T_i,15)
-kf = kf_tab(T_i,15) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,15) - kb_tab(T_i,15)
-kb = kb_tab(T_i,15) + Tdiff*dkb_T
+call f_kf_deriv(15,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(15,Tint,Tdiff,kb,dkb_T)
 tmp = -kb*coi(13)
 dwdr(1,1) = dwdr(1,1)+tmp
 dwdr(2,1) = dwdr(2,1)-tmp
@@ -855,10 +825,8 @@ dwdT(14) = dwdT(14)-dq_T
 ! reac n. 18: H2 + OH <=> H + H2O
 fp = (coi(1))*(coi(5))
 bp = (coi(2))*(coi(6))
-dkf_T = kf_tab(T_i+1,16) - kf_tab(T_i,16)
-kf = kf_tab(T_i,16) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,16) - kb_tab(T_i,16)
-kb = kb_tab(T_i,16) + Tdiff*dkb_T
+call f_kf_deriv(16,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(16,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(5)
 dwdr(1,1) = dwdr(1,1)-tmp
 dwdr(2,1) = dwdr(2,1)+tmp
@@ -920,10 +888,8 @@ dwdT(12) = dwdT(12)+dq_T
 ! reac n. 20: HO2 + OH <=> H2O + O2
 fp = (coi(5))*(coi(7))
 bp = (coi(4))*(coi(6))
-dkf_T = kf_tab(T_i+1,17) - kf_tab(T_i,17)
-kf = kf_tab(T_i,17) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,17) - kb_tab(T_i,17)
-kb = kb_tab(T_i,17) + Tdiff*dkb_T
+call f_kf_deriv(17,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(17,Tint,Tdiff,kb,dkb_T)
 tmp = -kb*coi(6)
 dwdr(4,4) = dwdr(4,4)+tmp
 dwdr(5,4) = dwdr(5,4)-tmp
@@ -952,10 +918,8 @@ dwdT(7) = dwdT(7)-dq_T
 ! reac n. 21: H2O2 + OH <=> H2O + HO2
 fp = (coi(5))*(coi(12))
 bp = (coi(6))*(coi(7))
-dkf_T = kf_tab(T_i+1,18) - kf_tab(T_i,18)
-kf = kf_tab(T_i,18) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,18) - kb_tab(T_i,18)
-kb = kb_tab(T_i,18) + Tdiff*dkb_T
+call f_kf_deriv(18,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(18,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(12)
 dwdr(5,5) = dwdr(5,5)-tmp
 dwdr(6,5) = dwdr(6,5)+tmp
@@ -984,10 +948,8 @@ dwdT(12) = dwdT(12)-dq_T
 ! reac n. 22: H2O2 + OH <=> H2O + HO2
 fp = (coi(5))*(coi(12))
 bp = (coi(6))*(coi(7))
-dkf_T = kf_tab(T_i+1,19) - kf_tab(T_i,19)
-kf = kf_tab(T_i,19) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,19) - kb_tab(T_i,19)
-kb = kb_tab(T_i,19) + Tdiff*dkb_T
+call f_kf_deriv(19,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(19,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(12)
 dwdr(5,5) = dwdr(5,5)-tmp
 dwdr(6,5) = dwdr(6,5)+tmp
@@ -1016,10 +978,8 @@ dwdT(12) = dwdT(12)-dq_T
 ! reac n. 23: CH4 + OH <=> CH3 + H2O
 fp = (coi(5))*(coi(9))
 bp = (coi(6))*(coi(8))
-dkf_T = kf_tab(T_i+1,20) - kf_tab(T_i,20)
-kf = kf_tab(T_i,20) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,20) - kb_tab(T_i,20)
-kb = kb_tab(T_i,20) + Tdiff*dkb_T
+call f_kf_deriv(20,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(20,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(9)
 dwdr(5,5) = dwdr(5,5)-tmp
 dwdr(6,5) = dwdr(6,5)+tmp
@@ -1048,10 +1008,8 @@ dwdT(9) = dwdT(9)-dq_T
 ! reac n. 24: CO + OH <=> CO2 + H
 fp = (coi(5))*(coi(10))
 bp = (coi(2))*(coi(11))
-dkf_T = kf_tab(T_i+1,21) - kf_tab(T_i,21)
-kf = kf_tab(T_i,21) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,21) - kb_tab(T_i,21)
-kb = kb_tab(T_i,21) + Tdiff*dkb_T
+call f_kf_deriv(21,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(21,Tint,Tdiff,kb,dkb_T)
 tmp = -kb*coi(11)
 dwdr(2,2) = dwdr(2,2)+tmp
 dwdr(5,2) = dwdr(5,2)-tmp
@@ -1080,10 +1038,8 @@ dwdT(11) = dwdT(11)+dq_T
 ! reac n. 25: CH2O + OH <=> H2O + HCO
 fp = (coi(5))*(coi(14))
 bp = (coi(6))*(coi(13))
-dkf_T = kf_tab(T_i+1,22) - kf_tab(T_i,22)
-kf = kf_tab(T_i,22) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,22) - kb_tab(T_i,22)
-kb = kb_tab(T_i,22) + Tdiff*dkb_T
+call f_kf_deriv(22,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(22,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(14)
 dwdr(5,5) = dwdr(5,5)-tmp
 dwdr(6,5) = dwdr(6,5)+tmp
@@ -1111,10 +1067,8 @@ dwdT(13) = dwdT(13)+dq_T
 dwdT(14) = dwdT(14)-dq_T
 ! reac n. 26: 2 HO2 <=> H2O2 + O2
 bp = (coi(4))*(coi(12))
-dkf_T = kf_tab(T_i+1,23) - kf_tab(T_i,23)
-kf = kf_tab(T_i,23) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,23) - kb_tab(T_i,23)
-kb = kb_tab(T_i,23) + Tdiff*dkb_T
+call f_kf_deriv(23,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(23,Tint,Tdiff,kb,dkb_T)
 tmp = -kb*coi(12)
 dwdr(4,4) = dwdr(4,4)+tmp
 dwdr(7,4) = dwdr(7,4)-2.0d0*tmp
@@ -1133,10 +1087,8 @@ dwdT(7) = dwdT(7)-2.0d0*dq_T
 dwdT(12) = dwdT(12)+dq_T
 ! reac n. 27: 2 HO2 <=> H2O2 + O2
 bp = (coi(4))*(coi(12))
-dkf_T = kf_tab(T_i+1,24) - kf_tab(T_i,24)
-kf = kf_tab(T_i,24) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,24) - kb_tab(T_i,24)
-kb = kb_tab(T_i,24) + Tdiff*dkb_T
+call f_kf_deriv(24,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(24,Tint,Tdiff,kb,dkb_T)
 tmp = -kb*coi(12)
 dwdr(4,4) = dwdr(4,4)+tmp
 dwdr(7,4) = dwdr(7,4)-2.0d0*tmp
@@ -1156,10 +1108,8 @@ dwdT(12) = dwdT(12)+dq_T
 ! reac n. 28: CH3 + HO2 <=> CH4 + O2
 fp = (coi(7))*(coi(8))
 bp = (coi(4))*(coi(9))
-dkf_T = kf_tab(T_i+1,25) - kf_tab(T_i,25)
-kf = kf_tab(T_i,25) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,25) - kb_tab(T_i,25)
-kb = kb_tab(T_i,25) + Tdiff*dkb_T
+call f_kf_deriv(25,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(25,Tint,Tdiff,kb,dkb_T)
 tmp = -kb*coi(9)
 dwdr(4,4) = dwdr(4,4)+tmp
 dwdr(7,4) = dwdr(7,4)-tmp
@@ -1188,10 +1138,8 @@ dwdT(9) = dwdT(9)+dq_T
 ! reac n. 29: CH3 + HO2 <=> CH3O + OH
 fp = (coi(7))*(coi(8))
 bp = (coi(5))*(coi(15))
-dkf_T = kf_tab(T_i+1,26) - kf_tab(T_i,26)
-kf = kf_tab(T_i,26) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,26) - kb_tab(T_i,26)
-kb = kb_tab(T_i,26) + Tdiff*dkb_T
+call f_kf_deriv(26,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(26,Tint,Tdiff,kb,dkb_T)
 tmp = -kb*coi(15)
 dwdr(5,5) = dwdr(5,5)+tmp
 dwdr(7,5) = dwdr(7,5)-tmp
@@ -1220,10 +1168,8 @@ dwdT(15) = dwdT(15)+dq_T
 ! reac n. 30: CO + HO2 <=> CO2 + OH
 fp = (coi(7))*(coi(10))
 bp = (coi(5))*(coi(11))
-dkf_T = kf_tab(T_i+1,27) - kf_tab(T_i,27)
-kf = kf_tab(T_i,27) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,27) - kb_tab(T_i,27)
-kb = kb_tab(T_i,27) + Tdiff*dkb_T
+call f_kf_deriv(27,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(27,Tint,Tdiff,kb,dkb_T)
 tmp = -kb*coi(11)
 dwdr(5,5) = dwdr(5,5)+tmp
 dwdr(7,5) = dwdr(7,5)-tmp
@@ -1252,10 +1198,8 @@ dwdT(11) = dwdT(11)+dq_T
 ! reac n. 31: CH2O + HO2 <=> H2O2 + HCO
 fp = (coi(7))*(coi(14))
 bp = (coi(12))*(coi(13))
-dkf_T = kf_tab(T_i+1,28) - kf_tab(T_i,28)
-kf = kf_tab(T_i,28) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,28) - kb_tab(T_i,28)
-kb = kb_tab(T_i,28) + Tdiff*dkb_T
+call f_kf_deriv(28,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(28,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(14)
 dwdr(7,7) = dwdr(7,7)-tmp
 dwdr(12,7) = dwdr(12,7)+tmp
@@ -1284,10 +1228,8 @@ dwdT(14) = dwdT(14)-dq_T
 ! reac n. 32: CH3 + O2 <=> CH3O + O
 fp = (coi(4))*(coi(8))
 bp = (coi(3))*(coi(15))
-dkf_T = kf_tab(T_i+1,29) - kf_tab(T_i,29)
-kf = kf_tab(T_i,29) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,29) - kb_tab(T_i,29)
-kb = kb_tab(T_i,29) + Tdiff*dkb_T
+call f_kf_deriv(29,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(29,Tint,Tdiff,kb,dkb_T)
 tmp = -kb*coi(15)
 dwdr(3,3) = dwdr(3,3)+tmp
 dwdr(4,3) = dwdr(4,3)-tmp
@@ -1316,10 +1258,8 @@ dwdT(15) = dwdT(15)+dq_T
 ! reac n. 33: CH3 + O2 <=> CH2O + OH
 fp = (coi(4))*(coi(8))
 bp = (coi(5))*(coi(14))
-dkf_T = kf_tab(T_i+1,30) - kf_tab(T_i,30)
-kf = kf_tab(T_i,30) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,30) - kb_tab(T_i,30)
-kb = kb_tab(T_i,30) + Tdiff*dkb_T
+call f_kf_deriv(30,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(30,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(8)
 dwdr(4,4) = dwdr(4,4)-tmp
 dwdr(5,4) = dwdr(5,4)+tmp
@@ -1347,10 +1287,8 @@ dwdT(8) = dwdT(8)-dq_T
 dwdT(14) = dwdT(14)+dq_T
 ! reac n. 34: CH3 + O2 <=> CH3O2
 fp = (coi(4))*(coi(8))
-dkf_T = kf_tab(T_i+1,31) - kf_tab(T_i,31)
-kf = kf_tab(T_i,31) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,31) - kb_tab(T_i,31)
-kb = kb_tab(T_i,31) + Tdiff*dkb_T
+call f_kf_deriv(31,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(31,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(8)
 dwdr(4,4) = dwdr(4,4)-tmp
 dwdr(8,4) = dwdr(8,4)-tmp
@@ -1370,10 +1308,8 @@ dwdT(17) = dwdT(17)+dq_T
 ! reac n. 35: CH3 + OH <=> CH2O + H2
 fp = (coi(5))*(coi(8))
 bp = (coi(1))*(coi(14))
-dkf_T = kf_tab(T_i+1,32) - kf_tab(T_i,32)
-kf = kf_tab(T_i,32) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,32) - kb_tab(T_i,32)
-kb = kb_tab(T_i,32) + Tdiff*dkb_T
+call f_kf_deriv(32,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(32,Tint,Tdiff,kb,dkb_T)
 tmp = -kb*coi(14)
 dwdr(1,1) = dwdr(1,1)+tmp
 dwdr(5,1) = dwdr(5,1)-tmp
@@ -1402,10 +1338,8 @@ dwdT(14) = dwdT(14)+dq_T
 ! reac n. 36: CH3 + H2O2 <=> CH4 + HO2
 fp = (coi(8))*(coi(12))
 bp = (coi(7))*(coi(9))
-dkf_T = kf_tab(T_i+1,33) - kf_tab(T_i,33)
-kf = kf_tab(T_i,33) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,33) - kb_tab(T_i,33)
-kb = kb_tab(T_i,33) + Tdiff*dkb_T
+call f_kf_deriv(33,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(33,Tint,Tdiff,kb,dkb_T)
 tmp = -kb*coi(9)
 dwdr(7,7) = dwdr(7,7)+tmp
 dwdr(8,7) = dwdr(8,7)-tmp
@@ -1464,10 +1398,8 @@ dwdT(16) = dwdT(16)+dq_T
 ! reac n. 38: CH2O + CH3 <=> CH4 + HCO
 fp = (coi(8))*(coi(14))
 bp = (coi(9))*(coi(13))
-dkf_T = kf_tab(T_i+1,34) - kf_tab(T_i,34)
-kf = kf_tab(T_i,34) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,34) - kb_tab(T_i,34)
-kb = kb_tab(T_i,34) + Tdiff*dkb_T
+call f_kf_deriv(34,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(34,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(14)
 dwdr(8,8) = dwdr(8,8)-tmp
 dwdr(9,8) = dwdr(9,8)+tmp
@@ -1496,10 +1428,8 @@ dwdT(14) = dwdT(14)-dq_T
 ! reac n. 39: HCO + H2O <=> CO + H + H2O
 bp = (coi(2))*(coi(10))
 M=coi(6)
-dkf_T = kf_tab(T_i+1,35) - kf_tab(T_i,35)
-kf = kf_tab(T_i,35) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,35) - kb_tab(T_i,35)
-kb = kb_tab(T_i,35) + Tdiff*dkb_T
+call f_kf_deriv(35,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(35,Tint,Tdiff,kb,dkb_T)
 kfM = kf*M
 kbM = kb*M
 dq_M = kf*coi(13) - kb*bp
@@ -1526,10 +1456,8 @@ dwdT(13) = dwdT(13)-dq_T
 ! reac n. 40: HCO + M <=> CO + H + M
 bp = (coi(2))*(coi(10))
 M=sum(coi(1:17))+coi(1)-coi(6)+coi(9)+coi(10)*0.5d0+coi(11)+coi(16)*2.0d0
-dkf_T = kf_tab(T_i+1,36) - kf_tab(T_i,36)
-kf = kf_tab(T_i,36) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,36) - kb_tab(T_i,36)
-kb = kb_tab(T_i,36) + Tdiff*dkb_T
+call f_kf_deriv(36,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(36,Tint,Tdiff,kb,dkb_T)
 kfM = kf*M
 kbM = kb*M
 dq_M = kf*coi(13) - kb*bp
@@ -1575,10 +1503,8 @@ dwdT(13) = dwdT(13)-dq_T
 ! reac n. 41: HCO + O2 <=> CO + HO2
 fp = (coi(4))*(coi(13))
 bp = (coi(7))*(coi(10))
-dkf_T = kf_tab(T_i+1,37) - kf_tab(T_i,37)
-kf = kf_tab(T_i,37) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,37) - kb_tab(T_i,37)
-kb = kb_tab(T_i,37) + Tdiff*dkb_T
+call f_kf_deriv(37,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(37,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(13)
 dwdr(4,4) = dwdr(4,4)-tmp
 dwdr(7,4) = dwdr(7,4)+tmp
@@ -1607,10 +1533,8 @@ dwdT(13) = dwdT(13)-dq_T
 ! reac n. 42: CH3O + O2 <=> CH2O + HO2
 fp = (coi(4))*(coi(15))
 bp = (coi(7))*(coi(14))
-dkf_T = kf_tab(T_i+1,38) - kf_tab(T_i,38)
-kf = kf_tab(T_i,38) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,38) - kb_tab(T_i,38)
-kb = kb_tab(T_i,38) + Tdiff*dkb_T
+call f_kf_deriv(38,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(38,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(15)
 dwdr(4,4) = dwdr(4,4)-tmp
 dwdr(7,4) = dwdr(7,4)+tmp
@@ -1639,10 +1563,8 @@ dwdT(15) = dwdT(15)-dq_T
 ! reac n. 43: CH3O + HO2 <=> CH2O + H2O2
 fp = (coi(7))*(coi(15))
 bp = (coi(12))*(coi(14))
-dkf_T = kf_tab(T_i+1,39) - kf_tab(T_i,39)
-kf = kf_tab(T_i,39) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,39) - kb_tab(T_i,39)
-kb = kb_tab(T_i,39) + Tdiff*dkb_T
+call f_kf_deriv(39,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(39,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(15)
 dwdr(7,7) = dwdr(7,7)-tmp
 dwdr(12,7) = dwdr(12,7)+tmp
@@ -1670,10 +1592,8 @@ dwdT(14) = dwdT(14)+dq_T
 dwdT(15) = dwdT(15)-dq_T
 ! reac n. 44: CH3 + CH3O2 <=> 2 CH3O
 fp = (coi(8))*(coi(17))
-dkf_T = kf_tab(T_i+1,40) - kf_tab(T_i,40)
-kf = kf_tab(T_i,40) + Tdiff*dkf_T
-dkb_T = kb_tab(T_i+1,40) - kb_tab(T_i,40)
-kb = kb_tab(T_i,40) + Tdiff*dkb_T
+call f_kf_deriv(40,Tint,Tdiff,kf,dkf_T)
+call f_kb_deriv(40,Tint,Tdiff,kb,dkb_T)
 tmp = kf*coi(17)
 dwdr(8,8) = dwdr(8,8)-tmp
 dwdr(15,8) = dwdr(15,8)+2.0d0*tmp

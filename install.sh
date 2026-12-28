@@ -29,6 +29,7 @@ Commands:
     --use-cantera           Use Cantera (Sundials required)
     --use-sundials          Use Sundials (via OSLO)
     --use-tecio             Use TecIO (via ORION)
+    --prefix=<path>         Install FLINT there after the build, for find_package(FLINT)
 
 EOF
     exit 1
@@ -110,10 +111,11 @@ BUILD_TYPE=RELEASE
 USE_SUNDIALS=false
 USE_CANTERA=false
 USE_TECIO=false
+PREFIX=""
 
 # Define allowed options for each command using regular arrays
 CMD=("build")
-CMD_OPTIONS_build=("--compilers --include-orion --include-oslo --update-deps --use-sundials --use-cantera --use-tecio")
+CMD_OPTIONS_build=("--compilers --include-orion --include-oslo --update-deps --use-sundials --use-cantera --use-tecio --prefix")
 
 # Parse global options
 while getopts "v-:" opt; do
@@ -179,6 +181,11 @@ while [[ $# -gt 0 ]]; do
             [[ "$COMMAND" == "build" ]] || { error " --use-tecio is only valid for 'build' command"; exit 1; }
             USE_TECIO=true
             ;;
+        --prefix=*)
+            [[ "$COMMAND" == "build" ]] || { error " --prefix is only valid for 'build' command"; exit 1; }
+            [[ -n "${1#*=}" ]] || { error "--prefix needs a folder"; exit 1; }
+            mkdir -p "${1#*=}" && PREFIX=$(cd "${1#*=}" && pwd) || { error "No folder ${1#*=}"; exit 1; }
+            ;;
         *)
             eval "opts=(\"\${CMD_OPTIONS_${COMMAND}[@]}\")"
             error "Unknown option '$1' for command '$COMMAND'. Valid options: ${opts[@]}"
@@ -234,6 +241,12 @@ case "$COMMAND" in
         cmake -B $BUILD_DIR "${CMAKE_ARGS[@]}" || exit 1
         cmake --build $BUILD_DIR || exit 1
         log "[OK] Compilation successful"
+
+        if [[ -n $PREFIX ]]; then
+          task "Installing $project in $PREFIX"
+          cmake --install $BUILD_DIR --prefix "$PREFIX" || exit 1
+          log "[OK] Installation successful"
+        fi
 
         task "Write CMakePresets.json"
         write_presets

@@ -1,0 +1,69 @@
+# FLINT @PROJECT_VERSION@: the package of find_package(FLINT CONFIG), written by cmake/InstallFLINT.cmake
+#
+# Target:    FLINT::FLINT, with its module folder and everything it links (FLINT::ORION, FLINT::OSLO, ...)
+# Variables: FLINT_USE_SUNDIALS, FLINT_USE_TECIO, FLINT_USE_CANTERA, FLINT_USE_OPENMP, FLINT_USE_MPI (the options of the
+#            build), FLINT_ORION_VERSION and FLINT_OSLO_VERSION
+@PACKAGE_INIT@
+
+set(FLINT_USE_SUNDIALS @FLINT_USE_SUNDIALS@)
+set(FLINT_USE_TECIO    @FLINT_USE_TECIO@)
+set(FLINT_USE_CANTERA  @FLINT_USE_CANTERA@)
+set(FLINT_USE_OPENMP   @FLINT_USE_OPENMP@)
+set(FLINT_USE_MPI      @FLINT_USE_MPI@)
+set(FLINT_ORION_VERSION "@FLINT_ORION_VERSION@")
+set(FLINT_OSLO_VERSION  "@FLINT_OSLO_VERSION@")
+# Before the packages below, which set PACKAGE_PREFIX_DIR to their own
+set(_flint_depdir "@PACKAGE_FLINT_INSTALL_DEPDIR@")
+
+# Module files are read only by the compiler that wrote them
+if (NOT CMAKE_Fortran_COMPILER_LOADED)
+  set(FLINT_FOUND FALSE)
+  set(FLINT_NOT_FOUND_MESSAGE "FLINT is a Fortran library: enable Fortran in project() before find_package(FLINT)")
+  return()
+endif()
+if (NOT CMAKE_Fortran_COMPILER_ID STREQUAL "@CMAKE_Fortran_COMPILER_ID@")
+  set(FLINT_FOUND FALSE)
+  set(FLINT_NOT_FOUND_MESSAGE "This FLINT was built with @CMAKE_Fortran_COMPILER_ID@ @CMAKE_Fortran_COMPILER_VERSION@, and its module files cannot be read by ${CMAKE_Fortran_COMPILER_ID} ${CMAKE_Fortran_COMPILER_VERSION}: install FLINT with the compiler of this project")
+  return()
+endif()
+
+include(CMakeFindDependencyMacro)
+
+if (FLINT_USE_OPENMP AND NOT TARGET OpenMP::OpenMP_Fortran)
+  find_dependency(OpenMP COMPONENTS Fortran)
+endif()
+if (FLINT_USE_MPI AND NOT TARGET MPI::MPI_Fortran)
+  find_dependency(MPI COMPONENTS Fortran)
+endif()
+
+# SUNDIALS and TecIO: the copies of this package, unless the project has already loaded its own
+if (FLINT_USE_SUNDIALS AND NOT TARGET SUNDIALS::fcvodes_mod)
+  file(GLOB SUNDIALS_DIR "${_flint_depdir}/sundials/lib*/cmake/sundials")
+  find_dependency(SUNDIALS CONFIG)
+  unset(SUNDIALS_DIR)
+endif()
+set(_flint_tecio "@FLINT_TECIO@")
+if (_flint_tecio AND NOT TARGET ${_flint_tecio}::${_flint_tecio})
+  file(GLOB ${_flint_tecio}_DIR "${_flint_depdir}/tecio/lib*/cmake/${_flint_tecio}")
+  find_dependency(${_flint_tecio} CONFIG)
+  unset(${_flint_tecio}_DIR)
+  # TecIO is C++: with the C++ runtime as a library, a project with Fortran only can link it
+  get_target_property(_flint_configs ${_flint_tecio}::${_flint_tecio} IMPORTED_CONFIGURATIONS)
+  foreach(_flint_config IN LISTS _flint_configs)
+    set_target_properties(${_flint_tecio}::${_flint_tecio} PROPERTIES
+                          IMPORTED_LINK_INTERFACE_LANGUAGES_${_flint_config} "")
+  endforeach()
+  set_property(TARGET ${_flint_tecio}::${_flint_tecio} APPEND PROPERTY INTERFACE_LINK_LIBRARIES
+               $<IF:$<PLATFORM_ID:Darwin>,c++,stdc++>)
+  if (FLINT_USE_MPI)
+    set_property(TARGET ${_flint_tecio}::${_flint_tecio} APPEND PROPERTY INTERFACE_LINK_LIBRARIES MPI::MPI_Fortran)
+  endif()
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/FLINTTargets.cmake")
+
+unset(_flint_depdir)
+unset(_flint_tecio)
+unset(_flint_configs)
+unset(_flint_config)
+check_required_components(FLINT)

@@ -3,13 +3,19 @@ cmake_minimum_required(VERSION 3.23)
 # -------- Say my name! --------
 set(lib "FLINT")
 
-project (FLINT LANGUAGES C CXX Fortran)
+# The release of CITATION.cff, the only place with the number: the version of the installed package
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/CITATION.cff" flint_version REGEX "^version:")
+if (NOT flint_version MATCHES "([0-9]+\\.[0-9]+\\.[0-9]+)")
+  message(FATAL_ERROR "CITATION.cff has no version X.Y.Z")
+endif()
+project (FLINT VERSION ${CMAKE_MATCH_1} LANGUAGES C CXX Fortran)
 
 OPTION(USE_CANTERA "Use Cantera" OFF)
 # Before the compile flags and the dependencies, which read them: OSLO's own options would turn OpenMP and MPI on in
 # the whole build tree. A project that adds FLINT sets them before, and these do nothing
 OPTION(USE_OPENMP "Use OpenMP for parallelization" OFF)
 OPTION(USE_MPI "Use the MPI library for parallelization" OFF)
+OPTION(BUILD_TESTING "Build the test suite of the top-level project" ON)
 
 if("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}")
   set(CMAKE_VERBOSE_MAKEFILE FALSE)
@@ -22,6 +28,8 @@ if("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}")
   INCLUDE(${CMAKE_MODULE_PATH}/SetFortranFlags.cmake) 
 
 endif()
+
+include(GNUInstallDirs)
 
 # -------- Dependencies linking --------
 # By path: a module path of the project that adds FLINT comes first, and may have a file of the same name
@@ -97,6 +105,13 @@ if (USE_CANTERA)
     # Without CONDA_PREFIX: in an active conda environment Cantera would add its include and library paths, and run
     # its programs with the libstdc++ of the environment, which may be older than that of the compiler
     set(cantera_scons ${CMAKE_COMMAND} -E env --unset=CONDA_PREFIX scons -C ${canteraD})
+    # On Linux with Eigen, which Cantera has in its sources, instead of a LAPACK of the system: Cantera would take one
+    # that this configure does not find, as the names of FLINT's Fortran calls have no underscore (see
+    # cmake/SetFortranFlags.cmake), and the static library could not be linked. On macOS both use Accelerate
+    set(cantera_lapack n)
+    if (APPLE)
+      set(cantera_lapack default)
+    endif()
     include(ExternalProject)
     ExternalProject_Add(
         cantera_world
@@ -116,26 +131,47 @@ if (USE_CANTERA)
             system_eigen=n
             system_fmt=n
             system_yamlcpp=n
+            system_blas_lapack=${cantera_lapack}
         INSTALL_COMMAND ${cantera_scons} install
     )
   else()
     message(STATUS "Cantera already installed.")
+    # Built with the LAPACK of the system, before FLINT asked for Eigen or by hand: its static library needs it
+    file(STRINGS "${canteraD}/include/cantera/base/config.h" cantera_lapack REGEX "^#define CT_USE_LAPACK 1")
+    if (cantera_lapack AND NOT APPLE)
+      find_library(CANTERA_LAPACK_LIBRARY NAMES openblas lapack mkl_rt)
+      find_library(CANTERA_BLAS_LIBRARY NAMES openblas blas mkl_rt)
+      if (CANTERA_LAPACK_LIBRARY AND CANTERA_BLAS_LIBRARY)
+        set(CANTERA_LAPACK ${CANTERA_LAPACK_LIBRARY} ${CANTERA_BLAS_LIBRARY})
+        list(REMOVE_DUPLICATES CANTERA_LAPACK)
+      else()
+        message(WARNING "Cantera was built with LAPACK, which is not found. If the link fails, set "
+                        "CANTERA_LAPACK_LIBRARY and CANTERA_BLAS_LIBRARY, or delete ${canteraD}/build to build it again")
+      endif()
+    endif()
   endif()
   link_directories("${canteraD}/build/lib")
   include_directories("${canteraD}/build/src/fortran/")
   add_compile_definitions(CANTERA)
   add_library(FLINT_Cantera INTERFACE)
-  target_link_libraries(FLINT_Cantera INTERFACE cantera_fortran cantera
+  # The installed package has its own copy of the two libraries (cmake/InstallFLINT.cmake)
+  set(cantera_installed "$<INSTALL_PREFIX>/${CMAKE_INSTALL_LIBDIR}/FLINT/cantera/lib")
+  target_link_libraries(FLINT_Cantera INTERFACE
+                        $<BUILD_INTERFACE:cantera_fortran> $<INSTALL_INTERFACE:${cantera_installed}/libcantera_fortran.a>
+                        $<BUILD_INTERFACE:cantera> $<INSTALL_INTERFACE:${cantera_installed}/libcantera.a>
                         SUNDIALS::cvodes SUNDIALS::idas SUNDIALS::nvecserial SUNDIALS::core)
   if (APPLE)
+    # LAPACK, the threads and the dynamic loader are in Accelerate and in the system library
     target_link_libraries(FLINT_Cantera INTERFACE c++)
   elseif (UNIX)
-    target_link_libraries(FLINT_Cantera INTERFACE stdc++)
+    # The dynamic loader and the threads, which the static libcantera.a calls: libraries of their own before glibc 2.34.
+    # By name, not as targets: a Fortran project that finds the installed package needs no package of its own for them
+    find_package(Threads REQUIRED)
+    target_link_libraries(FLINT_Cantera INTERFACE stdc++ ${CANTERA_LAPACK} ${CMAKE_DL_LIBS} ${CMAKE_THREAD_LIBS_INIT})
   endif()
 endif(USE_CANTERA)
 
 # -------- Fortran directories --------
-include(GNUInstallDirs)
 set(CMAKE_Fortran_MODULE_DIRECTORY "${CMAKE_BINARY_DIR}/modules")
 
 # -------- FLINT sources and library --------
@@ -201,9 +237,18 @@ if (USE_OPENMP)
   target_link_libraries(FLINT PUBLIC OpenMP::OpenMP_Fortran)
 endif()
 
+# -------- Install --------
+# The package that find_package(FLINT CONFIG) finds. Only a FLINT built on its own is installed: inside a larger
+# project, the module folder and the choice of what to install are those of the project
+if("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}")
+  # without the tests nothing else asks for the library
+  set_target_properties(FLINT PROPERTIES EXCLUDE_FROM_ALL FALSE)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallFLINT.cmake)
+endif()
+
 # -------- Build FLINT test suite --------
 # ctest in the build directory runs the tests registered in src/test/CMakeLists.txt
-if("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}")
+if("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}" AND BUILD_TESTING)
   enable_testing()
   add_subdirectory("src/test")
 endif()
